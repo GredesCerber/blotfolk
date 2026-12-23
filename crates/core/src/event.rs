@@ -86,8 +86,21 @@ impl Role {
         } else if has(&["plan", "architect", "chief"]) {
             Role::Planner
         } else if has(&[
-            "general", "implement", "claude", "tdd", "writer", "editor", "generator", "runner",
-            "simplif", "updater", "fork", "packag", "operator", "work", "code",
+            "general",
+            "implement",
+            "claude",
+            "tdd",
+            "writer",
+            "editor",
+            "generator",
+            "runner",
+            "simplif",
+            "updater",
+            "fork",
+            "packag",
+            "operator",
+            "work",
+            "code",
         ]) {
             Role::Maker
         } else {

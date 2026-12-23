@@ -152,6 +152,8 @@ pub struct Guild {
     pub chats: BTreeMap<ChatId, Chat>,
     pub agents: BTreeMap<AgentId, Agent>,
     veterans: [u32; Role::ALL.len()],
+    /// Projects in the order they appeared; the position picks the banner colour.
+    banners: Vec<Arc<str>>,
     /// Time of the newest event.
     pub now: Millis,
 }
@@ -174,6 +176,9 @@ impl Guild {
                 c.project = project.clone();
                 c.title = title.clone();
                 c.seen = c.seen.max(at);
+                if !self.banners.contains(project) {
+                    self.banners.push(project.clone());
+                }
             }
             EventKind::ChatState { chat, state } => {
                 let c = self.chat_mut(*chat, at);
@@ -273,6 +278,14 @@ impl Guild {
             .map_or_else(|| "?".into(), |c| c.project.clone())
     }
 
+    /// Number of the project's banner: 0, 1, 2... in order of appearance.
+    pub fn banner(&self, project: &str) -> usize {
+        self.banners
+            .iter()
+            .position(|p| p.as_ref() == project)
+            .unwrap_or_default()
+    }
+
     pub fn chat_matches(&self, chat: ChatId, filter: &Filter) -> bool {
         match filter {
             Filter::All => true,
@@ -328,16 +341,14 @@ impl Guild {
             if c.state == ChatState::Closed && total == 0 {
                 continue;
             }
-            let row = rows
-                .entry(c.project.clone())
-                .or_insert_with(|| ProjectRow {
-                    name: c.project.clone(),
-                    working: 0,
-                    total: 0,
-                    asking: false,
-                    busy: false,
-                    chats: Vec::new(),
-                });
+            let row = rows.entry(c.project.clone()).or_insert_with(|| ProjectRow {
+                name: c.project.clone(),
+                working: 0,
+                total: 0,
+                asking: false,
+                busy: false,
+                chats: Vec::new(),
+            });
             row.working += working;
             row.total += total;
             row.asking |= c.state == ChatState::Asking;

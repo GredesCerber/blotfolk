@@ -359,14 +359,7 @@ impl Canvas {
 
     /// Draws a sprite given as rows of characters. `.` and space are transparent, the
     /// other characters are looked up in `palette`; unknown ones are drawn magenta.
-    pub fn sprite(
-        &mut self,
-        rows: &[&str],
-        palette: &[(char, Color)],
-        x: i32,
-        y: i32,
-        flip: bool,
-    ) {
+    pub fn sprite(&mut self, rows: &[&str], palette: &[(char, Color)], x: i32, y: i32, flip: bool) {
         let width = rows
             .iter()
             .map(|r| r.chars().count())

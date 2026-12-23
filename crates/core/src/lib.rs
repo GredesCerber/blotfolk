@@ -2,4 +2,6 @@
 //! clock, and nothing here knows which world is on screen.
 
 pub mod event;
+pub mod layout;
 pub mod model;
+pub mod stage;
