@@ -7,7 +7,7 @@ use guild_core::layout;
 use guild_core::model::{Filter, Guild};
 use guild_core::stage::{ActorId, Stage};
 use guild_gfx::Canvas;
-use guild_gfx::canvas::Rect;
+use guild_gfx::canvas::{Rect, alpha, rgb};
 use guild_kit::scene::{Marks, Painter, actor_at};
 use guild_kit::{Lang, World};
 
@@ -30,6 +30,8 @@ pub enum Mode {
 /// How often the picture has to change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pace {
+    /// One world turns into the other.
+    Smooth,
     /// Somebody walks or something happens.
     Lively,
     /// People work at their places.
@@ -82,6 +84,9 @@ pub struct Replay {
     /// Extra seconds after the last event, for the hand-over and the way out.
     tail: f32,
 }
+
+/// How long one world wipes away the other.
+const WIPE: f32 = 0.7;
 
 const REPLAY_TAIL: f32 = 16.0;
 pub const SPEEDS: [f32; 7] = [1.0, 2.0, 5.0, 10.0, 20.0, 60.0, 180.0];
@@ -196,6 +201,9 @@ pub struct App {
     base: Option<(usize, Canvas)>,
     hits: Vec<Hit>,
     scene: Rect,
+    /// The last picture, and the old world's picture while it is being wiped away.
+    last: Option<Canvas>,
+    wipe: Option<(Canvas, f32)>,
 }
 
 impl App {
@@ -225,6 +233,8 @@ impl App {
             base: None,
             hits: Vec::new(),
             scene: Rect::default(),
+            last: None,
+            wipe: None,
         }
     }
 
@@ -276,6 +286,10 @@ impl App {
         if let Some(replay) = &mut self.replay {
             replay.update(dt);
         }
+        if let Some((_, age)) = &mut self.wipe {
+            *age += dt;
+        }
+        self.wipe.take_if(|(_, age)| *age >= WIPE);
         self.stage.sync(&self.guild, &self.filter);
         self.stage.tick(dt);
         if self.replay.is_none()
@@ -302,6 +316,9 @@ impl App {
     }
 
     pub fn pace(&self) -> Pace {
+        if self.wipe.is_some() {
+            return Pace::Smooth;
+        }
         let (_, stage) = self.view();
         if self
             .replay
@@ -364,7 +381,12 @@ impl App {
     fn command(&mut self, command: Command, x: i32) -> Option<Request> {
         match command {
             Command::Nothing => {}
-            Command::World(n) => self.world = n.min(1),
+            Command::World(n) => {
+                if self.world != n.min(1) {
+                    self.world = n.min(1);
+                    self.wipe = self.last.take().map(|old| (old, 0.0));
+                }
+            }
             Command::Language => {
                 self.lang = match self.lang {
                     Lang::Ru => Lang::En,
@@ -520,6 +542,19 @@ impl App {
         });
         self.painters[self.world] = Some(painter);
         self.hits = ui::draw(c, self);
+        let same_size = |o: &Canvas| (o.width(), o.height()) == (c.width(), c.height());
+        match &self.wipe {
+            Some((old, age)) if same_size(old) => wipe(c, old, age / WIPE),
+            _ => match &mut self.last {
+                Some(last) => last.clone_from(c),
+                None => self.last = Some(c.clone()),
+            },
+        }
+    }
+
+    /// Ends the change of worlds at once.
+    pub fn skip_wipe(&mut self) {
+        self.wipe = None;
     }
 
     /// Chats of a project for the list, and whether they are shown.
@@ -533,5 +568,20 @@ impl App {
 
     pub fn is_chat_selected(&self, id: ChatId) -> bool {
         self.filter == Filter::Chat(id)
+    }
+}
+
+/// The new world comes in from the left behind an uneven glowing edge.
+fn wipe(c: &mut Canvas, old: &Canvas, part: f32) {
+    let eased = part * part * (3.0 - 2.0 * part);
+    let (w, h) = (c.width(), c.height());
+    let edge = (eased * (w + 60) as f32) as i32 - 30;
+    for y in 0..h {
+        // Blocks of four rows step in and out: a pixel curtain.
+        let block = (y / 4).wrapping_mul(37) % 23;
+        let x = (edge + block).clamp(0, w);
+        c.blit_part(old, Rect::new(x, y, w - x, 1), x, y, false);
+        c.rect(x - 2, y, 2, 1, rgb(0xFFF3C4));
+        c.rect(x - 6 - block / 3, y, 2, 1, alpha(rgb(0xFFD76A), 150));
     }
 }

@@ -444,6 +444,7 @@ impl ApplicationHandler for Host {
         if now >= self.next {
             self.frame();
             let pause = match self.app.pace() {
+                Pace::Smooth => 16,
                 Pace::Lively => 33,
                 Pace::Calm => 90,
                 Pace::Quiet => 250,

@@ -53,6 +53,7 @@ impl Show {
 
     fn key(&mut self, key: Key) -> Option<Request> {
         let request = self.app.input(Input::Key(key));
+        self.app.skip_wipe();
         self.draw();
         request
     }
@@ -82,6 +83,23 @@ fn both_worlds_show_the_same_state() {
     assert_ne!(office.pixels(), show.canvas.pixels());
     show.key(Key::World);
     assert_eq!(office.pixels(), show.canvas.pixels());
+}
+
+#[test]
+fn one_world_wipes_away_the_other() {
+    let mut show = Show::at(40, Lang::Ru);
+    let office = show.canvas.clone();
+    show.app.input(Input::Key(Key::World));
+    show.draw();
+    let edge = |c: &Canvas| c.get(c.width() - 1, 200);
+    assert_eq!(
+        edge(&show.canvas),
+        edge(&office),
+        "the old world is still there"
+    );
+    assert_eq!(show.app.pace(), Pace::Smooth);
+    show.run(1);
+    assert_ne!(show.app.pace(), Pace::Smooth);
 }
 
 #[test]

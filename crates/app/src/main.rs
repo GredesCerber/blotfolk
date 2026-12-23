@@ -7,6 +7,7 @@ use agent_guild::{host, shot};
 use guild_kit::Lang;
 
 fn main() -> ExitCode {
+    attach_console();
     let args = match args::parse(std::env::args().skip(1)) {
         Ok(Parsed::Run(args)) => args,
         Ok(Parsed::Say(text)) => {
@@ -40,3 +41,18 @@ fn system_language() -> Lang {
         _ => Lang::En,
     }
 }
+
+/// A windowed program has no console of its own: when it was started from a terminal,
+/// `--help` and errors go there.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn attach_console() {
+    use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+    // SAFETY: takes no pointers; failing (no parent console) changes nothing.
+    unsafe {
+        AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+}
+
+#[cfg(not(windows))]
+fn attach_console() {}

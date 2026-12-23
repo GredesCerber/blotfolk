@@ -417,6 +417,13 @@ fn face(c: &mut Canvas, p: &Pose, left: i32, top: i32, line: Color) {
     }
 }
 
+/// A whole creature at rest with its feet at `(x, y)`, looking to the right.
+pub fn draw_still(c: &mut Canvas, outfit: &Outfit, banner: Color, x: i32, y: i32) {
+    let mut whole = Canvas::new(BOX.0, BOX.1);
+    draw_right(&mut whole, &REST, outfit, None, banner);
+    c.blit(&whole, x - FEET.0, y - FEET.1);
+}
+
 /// Portrait for panels: the head and shoulders in a 20x20 box.
 pub fn portrait(c: &mut Canvas, figure: Figure, outfit: &Outfit, x: i32, y: i32, banner: Color) {
     let _ = figure;

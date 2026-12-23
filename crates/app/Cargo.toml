@@ -22,6 +22,12 @@ softbuffer.workspace = true
 winit.workspace = true
 sys-locale.workspace = true
 
+[target."cfg(windows)".dependencies]
+windows-sys.workspace = true
+
+[target."cfg(windows)".build-dependencies]
+winresource.workspace = true
+
 [lib]
 name = "agent_guild"
 path = "src/lib.rs"
