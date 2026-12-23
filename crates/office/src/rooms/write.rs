@@ -11,7 +11,7 @@ use crate::light::{Lamp, Mood};
 use crate::props::*;
 use crate::shell::{self, PARTITION, WALL_RIGHT};
 
-use super::lead::mug;
+use super::lead::{mug, succulent};
 use super::pane;
 
 const F: i32 = FLOORS[1];
@@ -205,10 +205,11 @@ pub fn front(c: &mut Canvas) {
         c.hline(s.x + 1, r.y + 2, 8, shade(CERAMIC, 90));
         let y = r.y;
         match i {
-            0 => mug(c, r.x + 1, y, rgb(0x5E9891)),
-            2 => herb(c, r.x + 4, y, CLAY, true),
-            3 => pile(c, r.x + 1, y, 5, 3, 4),
-            5 => mug(c, r.x + 1, y, rgb(0xD8605A)),
+            // Only at the left end and low: the writer's face stays free.
+            0 => mug(c, r.x - 1, y, rgb(0x5E9891)),
+            2 => succulent(c, r.x, y, CLAY),
+            3 => pile(c, r.x, y, 4, 2, 4),
+            5 => mug(c, r.x - 1, y, rgb(0xD8605A)),
             _ => {}
         }
         // Notes stuck to the front.

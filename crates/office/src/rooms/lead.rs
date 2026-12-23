@@ -222,35 +222,43 @@ pub fn front(c: &mut Canvas) {
     }
 }
 
+/// One low thing at the left end of a desk: the chief sits in the middle and those who
+/// bring results stand at the right, nothing may hide their eyes.
 fn things_on_desk(c: &mut Canvas, i: usize, x: i32) {
-    let y = F - 6;
+    let (left, y) = (x - 14, F - 6);
     match i {
-        0 => {
-            pile(c, x - 13, y, 5, 3, 1);
-            mug(c, x + 9, y, rgb(0xD8605A));
-        }
-        1 => {
-            herb(c, x - 10, y, CLAY, false);
-            pile(c, x + 8, y, 5, 2, 8);
-        }
+        0 => pile(c, left + 1, y, 5, 3, 1),
+        1 => succulent(c, left + 1, y, CLAY),
         2 => {
             // A red telephone.
-            c.rect(x - 13, y - 3, 7, 3, edge(RED));
-            c.rect(x - 12, y - 3, 5, 2, RED);
-            c.rect(x - 13, y - 5, 7, 2, edge(RED));
-            c.hline(x - 13, y - 5, 7, tint(RED, 40));
-            pile(c, x + 8, y, 5, 4, 2);
+            c.rect(left, y - 3, 7, 3, edge(RED));
+            c.rect(left + 1, y - 3, 5, 2, RED);
+            c.rect(left, y - 5, 7, 2, edge(RED));
+            c.hline(left, y - 5, 7, tint(RED, 40));
         }
         _ => {
-            mug(c, x - 12, y, rgb(0x5E9891));
             // Pencils in a cup.
-            c.rect(x + 9, y - 4, 4, 4, edge(IRON));
-            c.rect(x + 10, y - 4, 2, 3, STEEL);
-            c.vline(x + 9, y - 7, 3, rgb(0xF6CC4A));
-            c.vline(x + 11, y - 8, 4, rgb(0xE2587C));
-            c.vline(x + 12, y - 6, 2, rgb(0x62BD5B));
+            c.rect(left + 1, y - 4, 5, 4, edge(STEEL));
+            c.rect(left + 2, y - 4, 3, 3, STEEL);
+            c.vline(left + 2, y - 7, 3, rgb(0xF6CC4A));
+            c.vline(left + 4, y - 6, 2, rgb(0xE2587C));
         }
     }
+    // Papers lie flat on the other end.
+    c.rect(x + 6, y + 1, 6, 2, PAPER);
+    c.hline(x + 7, y + 2, 4, shade(PAPER, 90));
+}
+
+/// A tiny plant, five pixels wide and six high.
+pub fn succulent(c: &mut Canvas, x: i32, bottom: i32, color: guild_gfx::Color) {
+    let light = rgb(0x8CC86A);
+    c.rect(x, bottom - 5, 5, 2, LEAF_DARK);
+    c.rect(x + 1, bottom - 6, 3, 2, LEAF);
+    c.set(x, bottom - 5, light);
+    c.set(x + 2, bottom - 6, light);
+    c.set(x + 4, bottom - 5, LEAF);
+    c.rect(x, bottom - 3, 5, 3, edge(color));
+    c.rect(x + 1, bottom - 3, 3, 2, color);
 }
 
 pub fn mug(c: &mut Canvas, x: i32, bottom: i32, color: guild_gfx::Color) {

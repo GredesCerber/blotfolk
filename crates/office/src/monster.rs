@@ -13,6 +13,9 @@ const LINE: Color = rgb(0x32102E);
 const EYE: Color = rgb(0xFFF0A0);
 const CABLES: [Color; 3] = [rgb(0x3FA9D8), rgb(0xF0B83C), rgb(0x54B86A)];
 
+/// Seconds between the blows that get through.
+const BLOW: f32 = 2.8;
+
 const SIZE: (i32, i32) = (60, 60);
 /// Where the feet are on the scratch canvas.
 const FEET: (i32, i32) = (31, 52);
@@ -45,21 +48,25 @@ pub fn paint(c: &mut Canvas, m: &Monster, x: i32, y: i32, time: f32) {
     // It crawls out of the hole.
     let out = ((1.0 - m.age / 0.7).max(0.0) * 14.0) as i32;
     let mut back = 0;
-    let mut flash = 0;
+    let mut hit = false;
     if m.fought {
-        match (time * 9.0) as i32 % 9 {
-            0 => (back, flash, pose.hurt) = (2, 170, true),
-            1 => (back, flash, pose.hurt) = (2, 70, true),
-            2 => (back, pose.hurt) = (1, true),
-            _ => pose.step = (time * 6.0) as i32 % 6,
+        // A blow gets through every now and then: a push and a small spark.
+        match ((time % BLOW) * 9.0) as i32 {
+            0 | 1 => (back, hit, pose.hurt) = (2, true, true),
+            2 | 3 => (back, pose.hurt) = (1, true),
+            _ => pose.step = (time * 5.0) as i32 % 6,
         }
     }
-    let mut body = beetle(pose);
-    if flash > 0 {
-        repaint(&mut body, |color| mix(color, rgb(0xFFF4E0), flash));
-    }
+    let body = beetle(pose);
     c.rect(x - 15, y - 1, 32, 2, alpha(rgb(0x100A20), 110));
     c.blit(&body, x - FEET.0 + back + out, y - FEET.1);
+    if hit {
+        let star = [
+            "...y...", ".y.y.y.", "..ywy..", "yywwwyy", "..ywy..", ".y.y.y.", "...y...",
+        ];
+        let colors = [('y', rgb(0xFFD23F)), ('w', rgb(0xFFFDF5))];
+        c.sprite(&star, &colors, x - 25, y - 21, false);
+    }
 }
 
 /// Falls on its back, kicks, and turns into pixels; a closed ticket is left.

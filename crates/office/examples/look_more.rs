@@ -22,19 +22,31 @@ fn main() -> std::io::Result<()> {
     let folder = std::env::args().nth(1).unwrap_or(".".into());
     let out = |name: &str| Path::new(&folder).join(name);
     let house = scene(&WORLD, stage(Crowd::Normal), 0.4);
-    for (w, h) in [(960, 540), (700, 420)] {
+    for (w, h) in [(640, 360), (720, 400), (800, 450), (960, 540), (1000, 560)] {
+        // Where the app puts the scene: bars at the left, top and bottom.
+        let at = Rect::new(
+            150 + (w - 150 - WIDTH) / 2,
+            24 + (h - 24 - 36 - HEIGHT) / 2,
+            WIDTH,
+            HEIGHT,
+        );
         let mut c = Canvas::new(w, h);
-        let at = Rect::new((w - WIDTH) / 2, (h - HEIGHT) / 2, WIDTH, HEIGHT);
         let start = Instant::now();
         WORLD.paint_around(&mut c, at);
         println!("around {w}x{h}: {:?}", start.elapsed());
         c.blit(&house, at.x, at.y);
-        save_png(&c.scaled(2), &out(&format!("around-{w}.png")))?;
+        let free = c.crop(Rect::new(150, 24, w - 150, h - 60));
+        save_png(&free.scaled(2), &out(&format!("around-{w}.png")))?;
     }
 
     // Newcomers at the open door, a fight, results on the way.
     save_png(&morning(0.12).scaled(3), &out("day-door.png"))?;
     save_png(&morning(4.2).scaled(3), &out("day-walk.png"))?;
+    // Passers-by behind the desks, on both sides of the stairs.
+    for (k, seconds) in [7.4, 8.2, 15.6, 16.1].into_iter().enumerate() {
+        let floor = morning(seconds).crop(Rect::new(0, 150, WIDTH, 50));
+        save_png(&floor.scaled(3), &out(&format!("day-desks{k}.png")))?;
+    }
     save_png(&morning(17.0).scaled(3), &out("day-results.png"))?;
     let fight = scene(&WORLD, stage(Crowd::Normal), 17.6);
     save_png(
@@ -130,7 +142,7 @@ fn monsters() -> Canvas {
         let t = k as f32;
         let rows = [
             (false, None, t * 0.21 + 1.0),
-            (true, None, 1.0 + t / 9.0),
+            (true, None, 2.75 + t / 9.0),
             (false, Some(t * 0.195), 1.0),
         ];
         for (row, (fought, beaten, time)) in rows.into_iter().enumerate() {

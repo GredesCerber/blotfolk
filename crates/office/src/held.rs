@@ -271,17 +271,16 @@ pub const MUG: Art = Art {
 /// A folder with a check mark.
 pub const PARCEL: Art = Art {
     rows: &[
-        ".oooo.......",
-        "obbbdoooooo.",
-        "onnnnnnnnnlo",
-        "onwwwwwwgnlo",
-        "onwwwwwggnso",
-        "ongwwwggwnso",
-        "onggwggwwnso",
-        "onwgggwwwnso",
-        "onwwgwwwwnso",
-        "osssssssssso",
-        ".oooooooooo.",
+        ".oooo.....",
+        "obbbdoooo.",
+        "onnnnnnnlo",
+        "onwwwwwglo",
+        "onwwwwggso",
+        "ongwwggwso",
+        "onggggwwso",
+        "onwggwwwso",
+        "osssssssso",
+        ".oooooooo.",
     ],
     colors: &[
         ('o', rgb(0x4A3020)),
@@ -291,5 +290,5 @@ pub const PARCEL: Art = Art {
         ('w', WHITE),
         ('g', rgb(0x3FA65A)),
     ],
-    at: (-2, -7),
+    at: (-3, -6),
 };

@@ -10,25 +10,64 @@ use guild_gfx::canvas::{Color, Rect, alpha, mix, rgb, shade, tint};
 use crate::colors::*;
 use crate::props::noise;
 use crate::street::{self, WATER};
-use crate::{back, neighbours, sky};
+use crate::{back, boats, neighbours, sky};
 
 /// Slates of the roofs. Everything here is already in the dark, no light pass follows.
 pub const SLATE: Color = rgb(0x4A3A62);
 const SMOKE: Color = rgb(0x8A78A8);
 
+/// Bars of the interface that cover the window at the left, top and bottom.
+const BARS: (i32, i32, i32) = (150, 24, 36);
+
+/// The part of the canvas that stays visible: all of it, or what the app leaves free.
+fn visible(c: &Canvas, scene: Rect) -> Rect {
+    let whole = Rect::new(0, 0, c.width(), c.height());
+    let (side, top, bottom) = BARS;
+    let free = Rect::new(side, top, whole.w - side, whole.h - top - bottom);
+    let x = free.x + (free.w - WIDTH) / 2;
+    let y = free.y + (free.h - HEIGHT) / 2;
+    if (scene.x, scene.y) == (x, y) {
+        free
+    } else {
+        whole
+    }
+}
+
+/// Things are drawn whole or not at all: a cut chimney looks like a stray brick.
+#[derive(Clone, Copy)]
+pub struct View {
+    pub ox: i32,
+    pub oy: i32,
+    seen: Rect,
+}
+
+impl View {
+    /// Whether a thing of the scene's own coordinates is seen whole.
+    pub fn fits(&self, r: Rect) -> bool {
+        let r = Rect::new(r.x + self.ox, r.y + self.oy, r.w, r.h);
+        r.intersect(&self.seen) == r
+    }
+
+    /// The canal needs some depth to be recognised.
+    pub fn has_water(&self) -> bool {
+        self.oy + WATER + 16 <= self.seen.bottom()
+    }
+}
+
 pub fn paint(c: &mut Canvas, scene: Rect) {
-    let (ox, oy) = (scene.x, scene.y);
+    let v = View {
+        ox: scene.x,
+        oy: scene.y,
+        seen: visible(c, scene),
+    };
+    let (ox, oy) = (v.ox, v.oy);
     sky::paint(c, ox, oy);
     neighbours::paint(c, ox, oy);
-    roof(c, ox, oy);
-    street::paint(c, ox, oy);
-    let reflect = house();
-    water(c, ox, oy, reflect);
-    for (x, y) in [(96, 14), (-150, 20), (560, 12)] {
-        let y = oy + WATER + y;
-        if y + 14 < c.height() {
-            boat(c, ox + x, y);
-        }
+    roof(c, v);
+    street::paint(c, v);
+    if v.has_water() {
+        water(c, ox, oy, house());
+        boats::paint(c, v);
     }
 }
 
@@ -44,13 +83,18 @@ fn house() -> &'static Canvas {
 
 // ---------------------------------------------------------------- roof
 
-fn roof(c: &mut Canvas, ox: i32, oy: i32) {
+fn roof(c: &mut Canvas, v: View) {
     const H: i32 = 40;
+    let (ox, oy) = (v.ox, v.oy);
     // Chimneys and masts stand behind the slope.
     for (x, h) in [(58, 24), (424, 30)] {
-        chimney(c, ox + x, oy - H - h + 14, h);
+        if v.fits(Rect::new(x - 10, 6 - H - h, 21, h)) {
+            chimney(c, ox + x, oy - H - h + 14, h);
+        }
     }
-    mast(c, ox + 330, oy - H);
+    if v.fits(Rect::new(321, -H - 36, 32, 36)) {
+        mast(c, ox + 330, oy - H);
+    }
     for k in 0..H {
         // Steep at the bottom, flat at the top.
         let inset = if k < 30 { k / 3 } else { 10 + (k - 30) * 3 };
@@ -92,16 +136,20 @@ fn roof(c: &mut Canvas, ox: i32, oy: i32) {
         tint(SLATE, 60),
     );
     for (x, lit) in [(92, true), (240, true), (388, false)] {
-        dormer(c, ox + x, oy - 5, lit);
+        if v.fits(Rect::new(x - 15, -43, 31, 38)) {
+            dormer(c, ox + x, oy - 5, lit);
+        }
     }
     // Gutter: the cornice of the scene runs on a little.
     let gutter = rgb(0x6E5470);
     c.rect(ox - 8, oy - 3, WIDTH + 16, 4, shade(gutter, 130));
     c.rect(ox - 8, oy - 3, WIDTH + 16, 2, gutter);
     c.hline(ox - 8, oy - 3, WIDTH + 16, tint(gutter, 60));
-    for (x, w) in [(-8, 8), (WIDTH, 8)] {
-        c.rect(ox + x, oy, w, 5, shade(gutter, 40));
-        c.rect(ox + x, oy + 4, w, 2, shade(gutter, 140));
+    for x in [-8, WIDTH] {
+        if v.fits(Rect::new(x, -3, 8, 9)) {
+            c.rect(ox + x, oy, 8, 5, shade(gutter, 40));
+            c.rect(ox + x, oy + 4, 8, 2, shade(gutter, 140));
+        }
     }
 }
 
@@ -218,44 +266,5 @@ fn water(c: &mut Canvas, ox: i32, oy: i32, house: &Canvas) {
                 c.hline(x, y, len, alpha(rgb(0xB89AD8), 44));
             }
         }
-    }
-}
-
-/// A small boat with a lit cabin, only drawn where there is water.
-fn boat(c: &mut Canvas, x: i32, y: i32) {
-    let hull = rgb(0x7A3E48);
-    for k in 0..9 {
-        let cut = [0, 0, 1, 2, 3, 5, 7, 9, 12][k as usize];
-        c.rect(
-            x + cut / 2,
-            y + k,
-            74 - cut * 3 / 2,
-            1,
-            if k < 2 {
-                rgb(0xC9A98C)
-            } else {
-                shade(hull, 12 * k as u8)
-            },
-        );
-    }
-    c.rect(x + 14, y - 13, 32, 13, rgb(0x2E2244));
-    c.rect(x + 15, y - 12, 30, 12, rgb(0x5F7F86));
-    c.rect(x + 12, y - 15, 36, 3, rgb(0xB89A88));
-    for k in 0..3 {
-        c.rect(x + 18 + 9 * k, y - 9, 6, 5, LAMP_WARM);
-        c.hline(x + 18 + 9 * k, y - 9, 6, BULB);
-    }
-    c.vline(x + 56, y - 17, 17, rgb(0x2E2244));
-    c.rect(x + 57, y - 17, 7, 5, rgb(0xD8605A));
-    c.glow(x + 30, y - 5, 24, rgb(0x4A3018), 90);
-    // Reflection.
-    for k in 0..4 {
-        c.rect(
-            x + 16 + (k % 2) * 3,
-            y + 11 + 3 * k,
-            30 - 5 * k,
-            1,
-            alpha(LAMP_WARM, 90 - 16 * k as u8),
-        );
     }
 }

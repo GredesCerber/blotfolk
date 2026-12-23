@@ -32,7 +32,7 @@ pub const MOODS: [Mood; 1] = [Mood {
 const RACK_W: i32 = 21;
 const RACK_TOP: i32 = F - 70;
 const TRAP: Rect = Rect::new(MONSTER_X - 19, F - 46, 40, 42);
-const SIGN: Rect = Rect::new(396, 224, 24, 14);
+const SIGN: Rect = Rect::new(394, 224, 29, 16);
 const ALARM: (i32, i32) = (MONSTER_X, F - 66);
 
 fn rack_x(i: usize) -> i32 {
@@ -258,35 +258,52 @@ fn extinguisher(c: &mut Canvas, x: i32) {
     c.rect(x + 4, y - 3, 4, 1, IRON);
 }
 
-/// "Days without bugs".
+/// The board beside the trap: "no bugs" with a tick, or a red bug with an "!".
 fn sign(c: &mut Canvas) {
-    let r = SIGN;
-    block(c, r, PAPER);
-    bug_icon(c, r.x + 3, r.y + 4, rgb(0x5A3A48));
-    c.rect(r.x + 13, r.y + 3, 8, 8, SCREEN);
+    block(c, SIGN, IRON);
 }
 
-fn bug_icon(c: &mut Canvas, x: i32, y: i32, color: Color) {
-    let art = [
-        "c..c.c..c",
-        ".c.ccc.c.",
+fn bug_board(c: &mut Canvas, alarm: bool) {
+    let r = SIGN.inset(2);
+    let bug = [
+        ".c..c..c.",
         "..ccccc..",
-        "ccccccccc",
-        "..ccccc..",
+        "c.ccscc.c",
+        ".cccsccc.",
+        "..ccscc..",
+        "ccccscccc",
+        "..ccscc..",
         ".c.ccc.c.",
     ];
-    c.sprite(&art, &[('c', color)], x, y, false);
-}
-
-fn days(c: &mut Canvas, zero: bool) {
-    let r = Rect::new(SIGN.x + 13, SIGN.y + 3, 8, 8);
-    c.fill(r, SCREEN);
-    let (color, art) = if zero {
-        (LED_RED, ["xxxx", "x..x", "x..x", "x..x", "x..x", "xxxx"])
+    let (paper, body, seam) = if alarm {
+        (rgb(0x3E1226), LED_RED, rgb(0x3E1226))
     } else {
-        (LED_GREEN, ["xxxx", "...x", "..x.", "..x.", ".x..", ".x.."])
+        (PAPER, rgb(0x7A6A80), rgb(0xB8A8B0))
     };
-    c.sprite(&art, &[('x', color)], r.x + 2, r.y + 1, false);
+    c.fill(r, paper);
+    let (x, y) = (r.x + 3, r.y + 2);
+    c.sprite(&bug, &[('c', body), ('s', seam)], x, y, false);
+    if alarm {
+        c.rect(r.x + 18, r.y + 2, 3, 5, BULB);
+        c.rect(r.x + 18, r.y + 9, 3, 2, BULB);
+        return;
+    }
+    // Crossed out, and a tick.
+    for k in 0..12 {
+        c.rect(x - 2 + k, y - 2 + k, 3, 1, paper);
+    }
+    for k in 0..12 {
+        c.rect(x - 1 + k, y - 2 + k, 2, 1, rgb(0xD23A3E));
+    }
+    let tick = [
+        ".......gg",
+        "......ggg",
+        "gg...ggg.",
+        "ggg.ggg..",
+        ".ggggg...",
+        "..ggg....",
+    ];
+    c.sprite(&tick, &[('g', rgb(0x2E9A50))], r.x + 14, r.y + 3, false);
 }
 
 pub fn shine(c: &mut Canvas) {
@@ -308,7 +325,7 @@ pub fn shine(c: &mut Canvas) {
     }
     c.vline(x, y - 3, 3, HAZARD_DARK);
     c.set(x, y + 1, HAZARD_DARK);
-    days(c, false);
+    bug_board(c, false);
 }
 
 pub fn live(c: &mut Canvas, stage: &Stage, time: f32) {
@@ -328,7 +345,9 @@ pub fn live(c: &mut Canvas, stage: &Stage, time: f32) {
         }
     }
     if let Some(m) = &stage.monster {
-        days(c, true);
+        if m.beaten.is_none() {
+            bug_board(c, true);
+        }
         lair(c, m.beaten.is_some(), time);
     }
 }

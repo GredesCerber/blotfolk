@@ -70,13 +70,29 @@ fn the_monster_lives_and_dies() {
 #[test]
 fn the_street_fills_the_window() {
     let never = rgb(0x01FE02);
-    for (w, h) in [(640, 360), (960, 540), (700, 420), (1000, 560), (480, 300)] {
+    for (w, h) in [
+        (640, 360),
+        (720, 400),
+        (700, 420),
+        (800, 450),
+        (960, 540),
+        (1000, 560),
+        (480, 300),
+    ] {
         let mut c = Canvas::new(w, h);
         c.clear(never);
         let at = Rect::new((w - WIDTH) / 2, (h - HEIGHT) / 2, WIDTH, HEIGHT);
         OFFICE.paint_around(&mut c, at);
         let left = c.pixels().iter().filter(|p| **p == never).count();
         assert_eq!(left, 0, "{w}x{h}");
+        if w >= 640 {
+            // Where the app puts it, beside its bars.
+            let (x, y) = (150 + (w - 630) / 2, 24 + (h - 360) / 2);
+            c.clear(never);
+            OFFICE.paint_around(&mut c, Rect::new(x, y, WIDTH, HEIGHT));
+            let left = c.pixels().iter().filter(|p| **p == never).count();
+            assert_eq!(left, 0, "{w}x{h} in the app");
+        }
     }
 }
 

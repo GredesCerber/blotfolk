@@ -2,6 +2,7 @@
 //! is painted by code: walls and furniture in plain colours, then the light.
 
 mod around;
+mod boats;
 mod colors;
 mod held;
 mod light;

@@ -3,6 +3,7 @@
 use guild_gfx::Canvas;
 use guild_gfx::canvas::{Color, Rect, alpha, mix, rgb, shade, tint};
 
+use crate::around::View;
 use crate::colors::*;
 use crate::props::noise;
 use crate::shell;
@@ -13,7 +14,8 @@ const ROAD: i32 = 310;
 const QUAY: i32 = 330;
 pub const WATER: i32 = 341;
 
-pub fn paint(c: &mut Canvas, ox: i32, oy: i32) {
+pub fn paint(c: &mut Canvas, v: View) {
+    let (ox, oy) = (v.ox, v.oy);
     let (x0, x1) = (-ox, c.width() - ox);
     let w = c.width();
     // Pavement: the scene's own rows and a few more.
@@ -61,26 +63,43 @@ pub fn paint(c: &mut Canvas, ox: i32, oy: i32) {
     // Quay wall down to the water.
     c.rect(0, oy + QUAY, w, 3, tint(stone, 30));
     c.hline(0, oy + QUAY, w, tint(stone, 90));
-    c.rect(0, oy + QUAY + 3, w, WATER - QUAY - 3, shade(stone, 120));
+    // Without room for the canal the wall goes on down.
+    let foot = if v.has_water() {
+        oy + WATER
+    } else {
+        c.height().max(oy + WATER)
+    };
+    let wall = oy + QUAY + 3;
+    c.rect(0, wall, w, foot - wall, shade(stone, 120));
     for i in x0.div_euclid(18)..=x1.div_euclid(18) {
         let n = noise(i, 7, 15) as i32;
         c.rect(ox + i * 18, oy + QUAY + 4 + n % 3, 14, 3, shade(stone, 90));
     }
     for x in (-900..1500).step_by(62) {
         // Bollards.
+        if !v.fits(Rect::new(x + 24, QUAY - 7, 5, 8)) {
+            continue;
+        }
         let bx = ox + x + 24;
         c.rect(bx, oy + QUAY - 7, 5, 8, rgb(0x2C2244));
         c.rect(bx + 1, oy + QUAY - 7, 3, 7, rgb(0x5A4A78));
         c.vline(bx + 1, oy + QUAY - 7, 7, rgb(0x7A6A98));
     }
     for x in [-46, 526, -236, 716] {
-        street_lamp(c, ox + x, oy + QUAY - 2);
+        if v.fits(Rect::new(x - 7, QUAY - 93, 15, 93)) {
+            street_lamp(c, ox + x, oy + QUAY - 2);
+        }
     }
     for (x, n) in [(-112, 1), (596, 2), (-318, 3), (790, 4)] {
-        tree(c, ox + x, oy + KERB + 1, n);
+        if v.fits(Rect::new(x - 26, KERB - 98, 52, 100)) {
+            tree(c, ox + x, oy + KERB + 1, n);
+        }
     }
-    bicycle(c, ox - 34, oy + 303);
-    bicycle(c, ox + 640, oy + 303);
+    for x in [-36, 546] {
+        if v.fits(Rect::new(x, 285, 28, 18)) {
+            bicycle(c, ox + x, oy + 303);
+        }
+    }
 }
 
 fn street_lamp(c: &mut Canvas, x: i32, bottom: i32) {
