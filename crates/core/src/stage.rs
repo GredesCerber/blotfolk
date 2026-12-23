@@ -94,6 +94,8 @@ pub struct Actor {
     path: Vec<Step>,
     want: Place,
     want_age: f32,
+    /// The result is handed over, but the run goes on.
+    reported: bool,
     /// Set once the run is over.
     farewell: Option<Outcome>,
     leaving: bool,
@@ -317,8 +319,15 @@ impl Stage {
                         a.parcel = false;
                     }
                     a.action = agent.action;
+                    if agent.action != Action::Reporting {
+                        a.reported = false;
+                        if a.act == Act::Work {
+                            a.parcel = false;
+                        }
+                    }
                     if agent.action == Action::Reporting {
-                        a.parcel = true;
+                        a.parcel = !a.reported;
+                        a.wish(Place::Rest);
                     } else if agent.in_trouble
                         && matches!(agent.action, Action::Running | Action::Thinking)
                     {
@@ -418,6 +427,7 @@ impl Stage {
             path: Vec::new(),
             want: place,
             want_age: 0.0,
+            reported: false,
             farewell: None,
             leaving: false,
             boss,
@@ -485,7 +495,14 @@ impl Stage {
         a.want_age += dt;
         match a.act {
             Act::Walk => {
-                if a.advance(dt) {
+                let worker = matches!(a.id, ActorId::Worker(_));
+                if (a.place == Place::Door && !a.leaving)
+                    || (a.place == Place::Lead && worker && !a.parcel)
+                {
+                    // Called back on the way out or on the way to the boss.
+                    let want = a.want;
+                    self.go(i, want);
+                } else if a.advance(dt) {
                     self.arrive(i);
                 }
             }
@@ -494,9 +511,11 @@ impl Stage {
                     a.act = Act::HandOver(t + dt);
                 } else {
                     a.parcel = false;
-                    a.leaving = true;
+                    a.reported = true;
+                    a.leaving = a.farewell.is_some();
+                    let next = if a.leaving { Place::Door } else { a.want };
                     let (x, y) = (a.x, a.y);
-                    self.go(i, Place::Door);
+                    self.go(i, next);
                     self.spark(Spark::Delivered, x, y);
                 }
             }
@@ -529,7 +548,10 @@ impl Stage {
     fn decide(&mut self, i: usize) {
         let a = &mut self.actors[i];
         if let Some(outcome) = a.farewell {
-            if outcome.is_good() {
+            if outcome.is_good() && a.reported {
+                a.leaving = true;
+                self.go(i, Place::Door);
+            } else if outcome.is_good() {
                 a.parcel = true;
                 self.go(i, Place::Lead);
             } else {

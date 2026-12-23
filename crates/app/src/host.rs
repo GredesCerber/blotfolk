@@ -14,7 +14,7 @@ use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, OwnedDisplayHandle};
 use winit::keyboard::{KeyCode, PhysicalKey};
-use winit::window::{CursorIcon, Icon, Window, WindowId};
+use winit::window::{CursorIcon, Fullscreen, Icon, Theme, Window, WindowId};
 
 use crate::app::{App, Input, Key, MIN_SIZE, Mode, Pace, Request};
 use crate::args::Args;
@@ -130,6 +130,7 @@ impl Host {
             .with_inner_size(size)
             .with_min_inner_size(PhysicalSize::new(MIN_SIZE.0 as u32, MIN_SIZE.1 as u32))
             .with_window_icon(icon(&self.app))
+            .with_theme(Some(Theme::Dark))
             // Appearing must not take the keyboard away from whoever is typing.
             .with_active(false)
             .with_visible(false);
@@ -415,9 +416,14 @@ impl ApplicationHandler for Host {
                 self.input(Input::Wheel(lines));
             }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
-                if let PhysicalKey::Code(code) = event.physical_key
-                    && let Some(key) = key(code)
-                {
+                let PhysicalKey::Code(code) = event.physical_key else {
+                    return;
+                };
+                if code == KeyCode::F11 && !event.repeat {
+                    let full = screen.window.fullscreen().is_none();
+                    let mode = full.then_some(Fullscreen::Borderless(None));
+                    screen.window.set_fullscreen(mode);
+                } else if let Some(key) = key(code) {
                     self.input(Input::Key(key));
                 }
             }

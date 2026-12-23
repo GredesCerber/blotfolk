@@ -33,7 +33,7 @@ agent-guild --help          everything else, also pictures and GIFs without a wi
 ```
 
 Keys: `Tab` switches the world, `H` history, `L` language (Russian / English), `Esc` closes,
-`Space` pauses a replay.
+`Space` pauses a replay, `F11` fills the screen.
 
 ## Privacy
 

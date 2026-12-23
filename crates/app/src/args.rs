@@ -26,7 +26,8 @@ Pictures without a window:
   -h, --help           this text
   -V, --version        version
 
-Keys: Tab switches the world, H history, L language, Esc closes, Space pauses a replay.
+Keys: Tab switches the world, H history, L language, Esc closes, Space pauses a replay,
+F11 fills the screen.
 The app only reads files, never writes any (except --shot and --gif) and never
 connects to the network.
 ";
