@@ -46,7 +46,8 @@ pub fn draw(ui: &mut Ui, app: &App, scene: Rect) {
         let end = ui.c.text(x + 20, top, word, ink.text);
         // A playful word gets its plain meaning next to it.
         let plain = label.actions[action.index()];
-        if !word.starts_with(plain) {
+        let first = |text: &'static str| text.split(' ').next();
+        if app.world != 0 && first(word) != first(plain) {
             let room = x + (r.w - 18) / 2 - end - 6;
             ui.c.text(end + 4, top, &font::fit(plain, room), ink.dim);
         }

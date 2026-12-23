@@ -441,6 +441,11 @@ impl Demo {
         out
     }
 
+    /// How many events are kept for replays.
+    pub fn remembered(&self) -> usize {
+        self.told.len()
+    }
+
     /// Events of one finished run with its chat.
     pub fn replay(&self, agent: AgentId) -> Vec<Event> {
         let chat = self.told.iter().find_map(|e| match &e.kind {

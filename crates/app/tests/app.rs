@@ -253,6 +253,7 @@ fn lists_do_not_scroll_beyond_their_end() {
 #[test]
 fn a_new_day_forgets_the_old_runs_but_not_the_levels() {
     let mut show = Show::at(60, Lang::En);
+    show.app.mode = Mode::Live;
     let levels = |app: &App| Role::ALL.map(|r| app.guild.skill(r));
     let before = levels(&show.app);
     let runs = show.app.guild.agents.len();
@@ -263,6 +264,25 @@ fn a_new_day_forgets_the_old_runs_but_not_the_levels() {
     show.app.update(show.now + 2 * day, 0.1, &[]);
     assert!(show.app.guild.agents.len() < runs);
     assert_eq!(levels(&show.app), before);
+}
+
+#[test]
+fn the_demo_does_not_grow_for_ever() {
+    let mut show = Show::at(0, Lang::En);
+    let mut most = 0;
+    for _ in 0..(30 * 60) {
+        // A minute at a time, thirty hours long.
+        show.now += 60_000;
+        let events = show.demo.poll(show.now);
+        show.app.update(show.now, 0.1, &events);
+        most = most.max(show.app.guild.agents.len());
+    }
+    assert!(most < 6_000, "{most}");
+    assert!(
+        show.demo.remembered() < 60_000,
+        "{}",
+        show.demo.remembered()
+    );
 }
 
 #[test]
