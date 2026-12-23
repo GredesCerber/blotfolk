@@ -9,6 +9,10 @@ use guild_gfx::canvas::{Color, Rect};
 use crate::creature::{Art, Outfit};
 use crate::words::{Lang, Words};
 
+/// Sizes of the panels around the scene: left column, top bar, bottom strip. The worlds
+/// need them to know which part of the surroundings is seen.
+pub const PANELS: (i32, i32, i32) = (150, 24, 36);
+
 /// Colours of the interface panels.
 #[derive(Clone, Copy, Debug)]
 pub struct Ink {

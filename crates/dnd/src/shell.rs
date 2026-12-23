@@ -46,7 +46,7 @@ fn roof(c: &mut Canvas) {
         c.vline(i * 16 + pick(i, 1, 6), 9, 2, mix(t.base, t.dark, 150));
         c.vline(i * 16 + 7 + pick(i, 2, 6), 12, 1, t.dark);
     }
-    // The feet of the towers that rise above the scene, and of the chimney.
+    // The feet of the towers that may rise above the scene.
     for (x, w) in [(206, 68), (396, 58)] {
         masonry(c, Rect::new(x, 0, w, ROOF), t, (13, 7), x);
         // The same light and shade as on the round towers above.
@@ -55,10 +55,18 @@ fn roof(c: &mut Canvas) {
         c.rect(x + 1, 0, part - 1, ROOF, alpha(t.light, 60));
         c.rect(x + w - 2 * part, 0, part, ROOF, alpha(t.dark, 110));
         c.rect(x + w - part, 0, part, ROOF, alpha(shade(t.dark, 90), 170));
+        // A coping: with nothing above it this is a bastion, whole in itself.
+        c.hline(x, 0, w, t.light);
+        c.hline(x, 1, w, mix(t.base, t.light, 110));
+        c.hline(x, 2, w, t.dark);
         c.hline(x - 1, ROOF - 2, w + 2, t.light);
         c.hline(x - 1, ROOF - 1, w + 2, t.dark);
     }
-    masonry(c, Rect::new(84, 0, 18, 9), &BRICK, (7, 4), 3);
+    // One tooth is a little broader and higher: a chimney may stand on it.
+    c.rect(85, 0, 13, 8, t.base);
+    c.hline(85, 0, 13, t.light);
+    c.vline(85, 0, 8, t.light);
+    c.vline(97, 0, 8, t.dark);
     // The night sky must stay as it is: only the stone is dimmed.
     for y in 0..ROOF {
         for x in 0..WIDTH {

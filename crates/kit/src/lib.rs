@@ -11,4 +11,4 @@ pub mod world;
 
 pub use creature::{Art, Outfit};
 pub use words::{Lang, Words};
-pub use world::{Ink, World};
+pub use world::{Ink, PANELS, World};

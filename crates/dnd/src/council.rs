@@ -1,6 +1,7 @@
 //! Middle left: the council hall. Captains sit at small tables, quests hang on the board.
 
 use guild_core::layout::{Place, spots};
+use guild_core::stage::Stage;
 use guild_gfx::Canvas;
 use guild_gfx::canvas::{Rect, mix, rgb, shade};
 
@@ -11,12 +12,9 @@ use crate::paint::*;
 const F: i32 = 194;
 const AREA: Rect = Rect::new(8, 108, 194, 89);
 
-pub const FLAMES: [(Burn, i32, i32); 4] = [
-    (Burn::Torch, 61, 136),
-    (Burn::Torch, 107, 136),
-    (Burn::Candle, 20, 182),
-    (Burn::Candle, 92, 182),
-];
+pub const FLAMES: [(Burn, i32, i32); 2] = [(Burn::Torch, 61, 136), (Burn::Torch, 107, 136)];
+/// Candles on the tables of the first and the third captain.
+const TABLE_FLAMES: [(i32, i32); 2] = [(17, 184), (89, 184)];
 
 pub fn back(c: &mut Canvas) {
     masonry(c, AREA, &STONE_WARM, (18, 9), 21);
@@ -50,13 +48,11 @@ pub fn back(c: &mut Canvas) {
             lamp(92, 178, 40, 34, [0.36, 0.22, 0.08]),
         ],
     );
-    for (kind, x, y) in FLAMES {
-        let (r, s) = if matches!(kind, Burn::Torch) {
-            (28, 0.34)
-        } else {
-            (15, 0.3)
-        };
-        halo(c, (x, y - 4), (r, r), FIRE, s);
+    for (_, x, y) in FLAMES {
+        halo(c, (x, y - 4), (28, 28), FIRE, 0.34);
+    }
+    for (x, y) in TABLE_FLAMES {
+        halo(c, (x, y - 2), (15, 15), FIRE, 0.3);
     }
 }
 
@@ -237,31 +233,33 @@ fn table(c: &mut Canvas, x: i32, kind: i32) {
             c.vline(x, 10, 6, WOOD.light);
             c.vline(x + 2, 10, 6, WOOD.dark);
         }
+        // Everything on the top is low and lies at its ends: the face stays free.
         match kind {
             1 | 3 => {
-                // Rolled maps.
-                c.rect(0, 4, 7, 3, PAPER.base);
-                c.hline(0, 4, 7, PAPER.light);
+                // A rolled map and a goblet.
+                c.rect(0, 4, 6, 3, PAPER.base);
+                c.hline(0, 4, 6, PAPER.light);
                 c.set(0, 5, PAPER.dark);
                 c.rect(3, 4, 1, 3, FIRE_RED);
-                c.rect(1, 2, 6, 2, PAPER.base);
-                c.hline(1, 2, 6, PAPER.light);
-                c.rect(23, 3, 4, 4, BRASS.base);
-                c.hline(23, 3, 4, BRASS.light);
-                c.set(24, 6, BRASS.dark);
+                c.rect(24, 4, 3, 2, BRASS.base);
+                c.set(24, 4, BRASS.light);
+                c.set(25, 6, BRASS.dark);
             }
             _ => {
-                c.rect(22, 5, 6, 2, WINE.base);
-                c.hline(22, 5, 6, WINE.light);
-                c.rect(23, 3, 5, 2, NAVY.base);
-                c.hline(23, 3, 5, NAVY.light);
+                c.rect(1, 3, 3, 4, WAX.base);
+                c.vline(1, 3, 4, WAX.light);
+                c.vline(3, 3, 4, WAX.dark);
+                c.hline(0, 6, 5, BRASS.base);
+                c.rect(23, 5, 5, 2, WINE.base);
+                c.hline(23, 5, 5, WINE.light);
             }
         }
-        if kind == 0 || kind == 2 {
-            c.rect(3, 1, 3, 6, WAX.base);
-            c.vline(3, 1, 6, WAX.light);
-            c.vline(5, 1, 6, WAX.dark);
-            c.hline(2, 6, 5, BRASS.base);
-        }
     });
+}
+
+/// The candles of the tables, over those who sit behind them.
+pub fn air(c: &mut Canvas, stage: &Stage, time: f32) {
+    for at in TABLE_FLAMES {
+        burn_in_front(c, stage, at, F, time);
+    }
 }

@@ -16,13 +16,10 @@ use crate::{back, boats, neighbours, sky};
 pub const SLATE: Color = rgb(0x4A3A62);
 const SMOKE: Color = rgb(0x8A78A8);
 
-/// Bars of the interface that cover the window at the left, top and bottom.
-const BARS: (i32, i32, i32) = (150, 24, 36);
-
 /// The part of the canvas that stays visible: all of it, or what the app leaves free.
 fn visible(c: &Canvas, scene: Rect) -> Rect {
     let whole = Rect::new(0, 0, c.width(), c.height());
-    let (side, top, bottom) = BARS;
+    let (side, top, bottom) = guild_kit::PANELS;
     let free = Rect::new(side, top, whole.w - side, whole.h - top - bottom);
     let x = free.x + (free.w - WIDTH) / 2;
     let y = free.y + (free.h - HEIGHT) / 2;

@@ -2,6 +2,7 @@
 //! a moonlit night. One module per room; `colors` holds the palette, `paint` the light.
 
 mod around;
+mod castle;
 mod caves;
 mod colors;
 mod council;
@@ -64,7 +65,6 @@ impl World for Dnd {
 
     fn paint_live(&self, c: &mut Canvas, stage: &Stage, time: f32) {
         tower::live(c, stage, time);
-        scriptorium::live(c, stage, time);
         tavern::live(c, stage, time);
         forge::live(c, stage, time);
         let rooms: [&[(furniture::Burn, i32, i32)]; 6] = [
@@ -82,7 +82,8 @@ impl World for Dnd {
 
     fn paint_air(&self, c: &mut Canvas, stage: &Stage, time: f32) {
         tower::air(c, stage, time);
-        scriptorium::air(c, time);
+        council::air(c, stage, time);
+        scriptorium::air(c, stage, time);
         tavern::air(c, time);
         forge::air(c, stage, time);
     }
@@ -153,12 +154,25 @@ mod tests {
 
     #[test]
     fn the_night_covers_a_window_of_any_size() {
-        for (w, h) in [(640, 360), (960, 540), (700, 420), (480, 300), (300, 200)] {
-            let mut c = Canvas::new(w, h);
-            let at = Rect::new((w - WIDTH) / 2, (h - HEIGHT) / 2, WIDTH, HEIGHT);
-            WORLD.paint_around(&mut c, at);
-            let holes = c.pixels().iter().filter(|p| **p >> 24 != 255).count();
-            assert_eq!(holes, 0, "{w}x{h}");
+        for (w, h) in [
+            (640, 360),
+            (720, 400),
+            (700, 420),
+            (800, 450),
+            (960, 540),
+            (1000, 560),
+            (480, 300),
+            (300, 200),
+        ] {
+            // In the middle of the canvas, and where the app puts it beside its panels.
+            for (left, top, bottom) in [(0, 0, 0), (150, 24, 36)] {
+                let mut c = Canvas::new(w, h);
+                let x = left + (w - left - WIDTH) / 2;
+                let y = top + (h - top - bottom - HEIGHT) / 2;
+                WORLD.paint_around(&mut c, Rect::new(x, y, WIDTH, HEIGHT));
+                let holes = c.pixels().iter().filter(|p| **p >> 24 != 255).count();
+                assert_eq!(holes, 0, "{w}x{h} with the scene at {x}, {y}");
+            }
         }
     }
 

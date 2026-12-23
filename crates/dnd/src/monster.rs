@@ -27,25 +27,42 @@ pub fn paint(c: &mut Canvas, m: &Monster, x: i32, y: i32, time: f32) {
     if let Some(t) = m.beaten {
         return fall(c, x, y, t);
     }
-    let k = step(time, 6.0);
-    let hit = m.fought && matches!(k % 6, 3 | 4);
+    // A round of the fight lasts three seconds: a blow a second, each pushes it back a
+    // little; one of them strikes a spark, and once it answers with fire.
+    let k = step(time, 6.0) % 18;
     let back = match (m.fought, k % 6) {
         (true, 3) => 2,
         (true, 4) => 1,
         _ => 0,
     };
     let breath = i32::from(step(time, 1.7) % 2 == 0);
-    let mut body = draw(breath, m.fought, step(time, 3.0));
-    if hit && k % 6 == 3 {
-        flash(&mut body, 170);
-    }
+    let body = draw(breath, m.fought, step(time, 3.0));
     // It climbs out of the ground at first.
     let hidden = ((0.4 - m.age).max(0.0) * 120.0) as i32;
     shadow(c, x, y);
     let part = Rect::new(0, 0, SIZE.0, SIZE.1 - hidden);
     c.blit_part(&body, part, x - FEET.0 + back, y - FEET.1 + hidden, false);
-    if m.fought && k % 14 > 10 {
-        breathe_fire(c, x - 25, y - 23, k);
+    if m.fought && (3..6).contains(&k) {
+        clash(c, x - 15, y - 16, k - 3);
+    }
+    if m.fought && (11..14).contains(&k) {
+        breathe_fire(c, x - 25, y - 23, k - 11);
+    }
+}
+
+/// Where the blade meets the hide: a small star that flies apart.
+fn clash(c: &mut Canvas, x: i32, y: i32, k: i32) {
+    let reach = [2, 4, 0][k.clamp(0, 2) as usize];
+    if reach > 0 {
+        c.hline(x - reach, y, 2 * reach + 1, FIRE_YELLOW);
+        c.vline(x, y - reach, 2 * reach + 1, FIRE_YELLOW);
+        c.rect(x - 1, y - 1, 3, 3, FIRE_WHITE);
+    }
+    if k > 0 {
+        let far = 2 + 2 * k;
+        for (dx, dy) in [(-1, -1), (1, -1), (-1, 1), (1, 1)] {
+            c.set(x + dx * far, y + dy * far, FIRE);
+        }
     }
 }
 
@@ -268,9 +285,8 @@ fn cracks(c: &mut Canvas, b: i32, k: i32) {
     }
 }
 
-/// A small puff to the left; `(x, y)` is the mouth.
-fn breathe_fire(c: &mut Canvas, x: i32, y: i32, k: i32) {
-    let at = k % 14 - 11;
+/// A small puff to the left that grows with `at`; `(x, y)` is the mouth.
+fn breathe_fire(c: &mut Canvas, x: i32, y: i32, at: i32) {
     for (i, (dx, dy, r)) in [(-3, 0, 2), (-7, -1, 3), (-10, 1, 3), (-13, -1, 2)]
         .into_iter()
         .enumerate()
@@ -278,7 +294,7 @@ fn breathe_fire(c: &mut Canvas, x: i32, y: i32, k: i32) {
         if i as i32 > at + 1 {
             break;
         }
-        let rise = pick(i as i32, k, 2);
+        let rise = pick(i as i32, at, 2);
         c.disc(x + dx, y + dy - rise, r, FIRE);
         c.disc(x + dx + 1, y + dy - rise, r - 1, FIRE_YELLOW);
         if r > 2 {

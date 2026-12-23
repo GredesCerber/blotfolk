@@ -3,18 +3,29 @@
 use guild_gfx::Canvas;
 use guild_gfx::canvas::{Color, Rect, mix, shade};
 
+use crate::around::Sight;
 use crate::colors::*;
 use crate::furniture::{Burn, burn, chest};
 use crate::paint::{halo, outlined, pick};
 
-pub fn paint(c: &mut Canvas, ox: i32, oy: i32) {
-    hoard(c, ox + 82, oy + 322);
-    crystals(c, ox + 372, oy + 334);
-    lake(c, ox + 214, oy + 368);
-    bones(c, ox - 118, oy + 330);
-    crystals(c, ox + 566, oy + 372);
-    old_sword(c, ox + 508, oy + 322);
-    crystals(c, ox - 204, oy + 376);
+type Find = fn(&mut Canvas, i32, i32);
+
+pub fn paint(c: &mut Canvas, see: &Sight, ox: i32, oy: i32) {
+    let finds: [(Find, Rect); 7] = [
+        (hoard, Rect::new(82, 308, 78, 36)),
+        (crystals, Rect::new(372, 310, 64, 34)),
+        (bones, Rect::new(-82, 316, 80, 26)),
+        (old_sword, Rect::new(500, 318, 47, 12)),
+        (lake, Rect::new(214, 346, 104, 40)),
+        (crystals, Rect::new(562, 348, 64, 34)),
+        (crystals, Rect::new(-158, 350, 64, 34)),
+    ];
+    for (find, r) in finds {
+        let (x, y) = (ox + r.x, oy + r.y);
+        if see.fits(Rect::new(x - 1, y - 2, r.w + 2, r.h + 2)) {
+            find(c, x, y);
+        }
+    }
 }
 
 /// Roof and floor of a hollow at column `i`.

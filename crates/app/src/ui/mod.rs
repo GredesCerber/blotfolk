@@ -14,15 +14,15 @@ use guild_core::model::{Chat, Filter};
 use guild_core::stage::ActorId;
 use guild_gfx::canvas::{Color, Rect, alpha, mix, rgb};
 use guild_gfx::{Canvas, font};
-use guild_kit::{Ink, Lang};
+use guild_kit::{Ink, Lang, PANELS};
 
 use crate::app::App;
 use crate::args::Panel;
 use crate::text::labels;
 
-pub const TOP_HEIGHT: i32 = 24;
-pub const SIDE_WIDTH: i32 = 150;
-pub const BOTTOM_HEIGHT: i32 = 36;
+pub const SIDE_WIDTH: i32 = PANELS.0;
+pub const TOP_HEIGHT: i32 = PANELS.1;
+pub const BOTTOM_HEIGHT: i32 = PANELS.2;
 
 /// What a click does.
 #[derive(Clone, Debug, PartialEq)]

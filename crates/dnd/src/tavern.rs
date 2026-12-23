@@ -35,7 +35,7 @@ pub fn back(c: &mut Canvas) {
     bar(c);
     door(c);
     window_frame(c, WINDOW, false, &tones_of(TIMBER.light));
-    rug(c, (32, 54), F, &MOSS);
+    rug(c, (10, 34), F, &MOSS);
     for x in [70, 116, 162] {
         barrel(c, x, F - 1);
         candle(c, x, F - 17, 5);
@@ -373,7 +373,10 @@ const FOX: [&str; 10] = [
     "..ww.ddddddwwwddd...",
 ];
 
-/// Curled up by the door: a fox with a glowing tail. It breathes.
+/// Where the fox sleeps: on the window sill, over the heads.
+const FOX_AT: (i32, i32) = (42, 247);
+
+/// Curled up at the window: a fox with a glowing tail. It breathes.
 fn fox(c: &mut Canvas, time: f32) {
     let breath = [0, 0, 1, 1][(step(time, 1.5) % 4) as usize];
     let colors = [
@@ -386,9 +389,10 @@ fn fox(c: &mut Canvas, time: f32) {
         ('y', FIRE_YELLOW),
         ('Y', FIRE_WHITE),
     ];
+    let (x, y) = FOX_AT;
     let glow = [36, 50][(step(time, 1.5) / 2 % 2) as usize];
-    c.glow(50, F - 10, 8, FIRE, glow);
-    outlined(c, Rect::new(34, F - 11 - breath, 20, 10 + breath), |c| {
+    c.glow(x + 16, y - 9, 8, FIRE, glow);
+    outlined(c, Rect::new(x, y - 10 - breath, 20, 10 + breath), |c| {
         // The back rises, the paws stay.
         c.sprite(&FOX[..5], &colors, 0, 0, false);
         c.sprite(&FOX[4..], &colors, 0, 4 + breath, false);

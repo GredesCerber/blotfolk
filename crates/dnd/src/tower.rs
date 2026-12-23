@@ -15,7 +15,8 @@ const AREA: Rect = Rect::new(279, 14, 193, 89);
 const BALL: (i32, i32) = (320, 72);
 const ROUND: (i32, i32) = (419, 41);
 
-pub const FLAMES: [(Burn, i32, i32); 2] = [(Burn::Candle, 421, 86), (Burn::Candle, 285, 46)];
+pub const FLAMES: [(Burn, i32, i32); 1] = [(Burn::Candle, 285, 46)];
+const DESK_FLAME: (i32, i32) = (421, 86);
 /// Candles that float by themselves: middle of the wax.
 const FLOATING: [(i32, i32); 4] = [(298, 33), (349, 30), (371, 25), (441, 24)];
 
@@ -76,7 +77,7 @@ pub fn back(c: &mut Canvas) {
         alpha(MOONLIGHT, 16),
     );
     ball(c, 0, false);
-    for (_, x, y) in FLAMES {
+    for (x, y) in [(FLAMES[0].1, FLAMES[0].2), DESK_FLAME] {
         halo(c, (x, y - 2), (16, 16), FIRE, 0.36);
     }
     for (x, y) in FLOATING {
@@ -439,6 +440,7 @@ pub fn live(c: &mut Canvas, stage: &Stage, time: f32) {
 }
 
 pub fn air(c: &mut Canvas, stage: &Stage, time: f32) {
+    burn_in_front(c, stage, DESK_FLAME, F, time);
     if !anyone_browses(stage) {
         return;
     }

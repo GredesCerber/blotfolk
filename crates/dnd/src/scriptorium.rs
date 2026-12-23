@@ -34,6 +34,9 @@ pub fn back(c: &mut Canvas) {
     for x in [279, 340, 400, 460] {
         pillar(c, Rect::new(x, 108, 7, 83), &STONE);
     }
+    for s in spots(Place::Write) {
+        chair(c, s.x);
+    }
     light_up(
         c,
         AREA,
@@ -120,7 +123,7 @@ pub fn front(c: &mut Canvas) {
     }
     light_up(
         c,
-        Rect::new(279, 176, 193, 26),
+        Rect::new(279, 174, 193, 28),
         [0.84, 0.80, 0.92],
         &[
             lamp(343, 166, 40, 50, CANDLE),
@@ -130,70 +133,118 @@ pub fn front(c: &mut Canvas) {
     );
 }
 
-/// Row of the slanted top at a distance from the left edge of a desk.
+/// Row of the slanted top at a distance from the left edge of a desk. Behind the middle
+/// is the face of the scribe, so the desk rises only to the right of it.
 fn slope(dx: i32) -> i32 {
-    7 - dx * 3 / 26
+    13 - (dx * 5 / 26)
+}
+
+/// The candle of a desk: its wick. It burns while somebody writes.
+fn wick(x: i32) -> (i32, i32) {
+    (x - 11, F - 11)
 }
 
 fn desk(c: &mut Canvas, x: i32, kind: i32) {
-    outlined(c, Rect::new(x - 13, F - 10, 27, 14), |c| {
+    // Row 16 is the floor line.
+    outlined(c, Rect::new(x - 13, F - 16, 27, 20), |c| {
+        on_top(c, kind);
         for dx in 0..27 {
             let y = slope(dx);
-            c.vline(dx, y, 14 - y, WOOD.base);
+            c.vline(dx, y, 20 - y, WOOD.base);
             c.rect(dx, y, 1, 2, OAK.base);
             c.set(dx, y, OAK.light);
             c.set(dx, y + 2, WOOD.dark);
         }
-        // The sheet on the slope.
-        for dx in 10..22 {
-            c.set(dx, slope(dx) - 1, PAPER.light);
-            c.set(dx, slope(dx), PAPER.base);
+        // The sheet on the slope, written half way down.
+        for dx in 7..21 {
+            c.set(dx, slope(dx), PAPER.light);
+            c.set(dx, slope(dx) + 1, PAPER.base);
         }
-        c.rect(23, 1, 4, 3, NAVY.base);
-        c.hline(23, 1, 4, NAVY.light);
-        c.vline(24, 0, 1, NAVY.dark);
         // An open shelf with what this scribe needs.
-        c.rect(3, 9, 21, 4, shade(WOOD.dark, 90));
-        c.hline(3, 9, 21, shade(WOOD.dark, 130));
+        c.rect(3, 15, 21, 4, shade(WOOD.dark, 90));
+        c.hline(3, 15, 21, shade(WOOD.dark, 130));
         match kind % 3 {
-            0 => books(c, (4, 23), 13, 4, 40 + kind),
+            0 => books(c, (4, 23), 19, 4, 40 + kind),
             1 => {
                 for i in 0..4 {
-                    c.rect(4 + i * 5, 10, 4, 3, PAPER.base);
-                    c.hline(4 + i * 5, 10, 3, PAPER.light);
-                    c.rect(5 + i * 5, 11, 2, 1, PAPER.dark);
+                    c.rect(4 + i * 5, 16, 4, 3, PAPER.base);
+                    c.hline(4 + i * 5, 16, 3, PAPER.light);
+                    c.rect(5 + i * 5, 17, 2, 1, PAPER.dark);
                 }
             }
             _ => {
-                c.rect(4, 11, 8, 2, WINE.base);
-                c.hline(4, 11, 8, WINE.light);
-                c.rect(5, 9, 7, 2, MOSS.base);
-                c.hline(5, 9, 7, MOSS.light);
-                books(c, (14, 23), 13, 4, 50);
+                c.rect(4, 17, 8, 2, WINE.base);
+                c.hline(4, 17, 8, WINE.light);
+                c.rect(5, 15, 7, 2, MOSS.base);
+                c.hline(5, 15, 7, MOSS.light);
+                books(c, (14, 23), 19, 4, 50);
             }
         }
-        c.vline(0, 9, 5, WOOD.light);
-        c.vline(26, 6, 8, WOOD.dark);
+        c.vline(0, 14, 6, WOOD.light);
+        c.vline(26, 9, 11, WOOD.dark);
+    });
+}
+
+/// A candle on the left end of a desk; ink, a scroll or books on the right one, low
+/// enough to leave the scribe's quill in sight.
+fn on_top(c: &mut Canvas, kind: i32) {
+    c.rect(1, 6, 3, 8, WAX.base);
+    c.vline(1, 6, 8, WAX.light);
+    c.vline(3, 6, 8, WAX.dark);
+    c.hline(0, 12, 5, BRASS.light);
+    match kind % 3 {
+        0 => {
+            c.rect(22, 6, 4, 3, NAVY.base);
+            c.hline(22, 6, 4, NAVY.light);
+            c.rect(23, 5, 2, 1, BRASS.base);
+        }
+        1 => {
+            c.rect(20, 6, 7, 3, PAPER.base);
+            c.hline(20, 6, 7, PAPER.light);
+            c.rect(23, 6, 1, 3, FIRE_RED);
+            c.set(26, 7, PAPER.dark);
+        }
+        _ => {
+            c.rect(20, 7, 7, 2, MOSS.base);
+            c.hline(20, 7, 7, MOSS.light);
+            c.rect(21, 5, 5, 2, WINE.base);
+            c.hline(21, 5, 5, WINE.light);
+        }
+    }
+}
+
+/// The back of a chair: hidden by its scribe, it fills an empty place.
+fn chair(c: &mut Canvas, x: i32) {
+    outlined(c, Rect::new(x - 6, F - 20, 13, 18), |c| {
+        for dx in [0, 11] {
+            c.rect(dx, 0, 2, 18, WOOD.base);
+            c.vline(dx, 0, 18, WOOD.light);
+        }
+        for (y, h) in [(2, 4), (9, 3)] {
+            c.rect(2, y, 9, h, WOOD.base);
+            c.hline(2, y, 9, WOOD.light);
+            c.hline(2, y + h - 1, 9, WOOD.dark);
+        }
+        c.rect(1, 15, 11, 2, WOOD.dark);
     });
 }
 
 /// A small light at every desk where somebody writes.
-pub fn live(c: &mut Canvas, stage: &Stage, time: f32) {
+fn desk_lights(c: &mut Canvas, stage: &Stage, time: f32) {
+    let desks = spots(Place::Write);
     for a in &stage.actors {
-        if a.place != Place::Write || a.act != Act::Work || a.index >= spots(Place::Write).len() {
+        if a.place != Place::Write || a.act != Act::Work || a.index >= desks.len() {
             continue;
         }
-        let x = spots(Place::Write)[a.index].x - 11;
-        let y = 185;
-        c.rect(x - 1, y - 4, 3, 7, WAX.base);
-        c.vline(x + 1, y - 3, 6, WAX.dark);
-        c.glow(x, y - 7, 8, FIRE, 30);
-        burn(c, Burn::Candle, (x, y - 5), time);
+        let at = wick(desks[a.index].x);
+        c.glow(at.0, at.1 - 2, 8, FIRE, 30);
+        burn_in_front(c, stage, at, F, time);
     }
 }
 
 /// Moonbeams with dust.
-pub fn air(c: &mut Canvas, time: f32) {
+pub fn air(c: &mut Canvas, stage: &Stage, time: f32) {
+    desk_lights(c, stage, time);
     for (i, r) in WINDOWS.into_iter().enumerate() {
         let beam = alpha(if i == 1 { rgb(0xFFD9C0) } else { MOONLIGHT }, 20);
         ray(c, Rect::new(r.x + 2, r.y + 20, r.w - 8, 52), 7, beam);

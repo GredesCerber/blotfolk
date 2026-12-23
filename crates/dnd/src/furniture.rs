@@ -1,5 +1,6 @@
 //! Things that stand or hang in more than one room.
 
+use guild_core::stage::{Act, Stage};
 use guild_gfx::Canvas;
 use guild_gfx::canvas::{Color, Rect, mix, rgb, shade, tint};
 
@@ -64,6 +65,21 @@ pub fn burn(c: &mut Canvas, kind: Burn, (x, y): (i32, i32), time: f32) {
             let k = (step(time, 6.0) + own as i32).rem_euclid(3) as usize;
             c.sprite(&TORCH_FIRE[k], &FIRE_COLORS, x - 3, y - 9, false);
         }
+    }
+}
+
+/// The flame of a candle that stands on furniture of the front layer; `floor` is where the
+/// feet of its room are. It is painted over everybody, so it hides behind those who
+/// stand before the table.
+pub fn burn_in_front(c: &mut Canvas, stage: &Stage, at: (i32, i32), floor: i32, time: f32) {
+    let covered = stage.actors.iter().any(|a| {
+        !a.behind
+            && a.act != Act::Walk
+            && (a.y as i32 - floor).abs() < 5
+            && (a.x as i32 - at.0).abs() < 12
+    });
+    if !covered {
+        burn(c, Burn::Candle, at, time);
     }
 }
 

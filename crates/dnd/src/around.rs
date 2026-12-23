@@ -1,14 +1,14 @@
 //! The night around the guild hall. Everything is a function of the position relative to
 //! the scene, so the picture continues the scene's edges for a window of any size.
 
-use guild_core::layout::WIDTH;
 use guild_gfx::Canvas;
 use guild_gfx::canvas::{Color, Rect, alpha, mix, shade};
 
+use crate::castle::{self, dimmed};
 use crate::caves;
 use crate::colors::*;
 use crate::furniture::{Burn, burn, sign};
-use crate::paint::{hash, masonry, outlined, pick};
+use crate::paint::{hash, outlined, pick};
 
 /// Where the ground begins.
 const GROUND: i32 = 288;
@@ -190,23 +190,58 @@ pub fn paint(c: &mut Canvas, scene: Rect) {
             c.set(x, y, color);
         }
     }
-    moon(c, ox - 58, oy + 30);
-    clouds(c, ox, oy);
-    far_castle(c, ox + 556, oy + 176);
-    village(c, ox - 150, oy + 236);
+    let see = Sight::of(c, scene);
+    moon(c, &see, ox - 58, oy + 30);
+    clouds(c, &see, ox, oy);
+    if see.fits(Rect::new(ox + 508, oy + 114, 134, 60)) {
+        far_castle(c, ox + 549, oy + 176);
+    }
+    if see.fits(Rect::new(ox - 151, oy + 220, 98, 40)) {
+        village(c, ox - 150, oy + 236);
+    }
     forest(c, ox, oy, w);
-    towers(c, ox, oy);
-    let (left, right) = (0, w);
-    turf(c, left, right, oy + GROUND, 1);
-    road(c, ox, oy);
-    roots(c, ox, oy, w);
-    caves::paint(c, ox, oy);
+    castle::towers(c, &see, ox, oy);
+    turf(c, 0, w, oy + GROUND, 1);
+    road(c, &see, ox, oy);
+    roots(c, &see, ox, oy, w);
+    caves::paint(c, &see, ox, oy);
 }
 
-fn moon(c: &mut Canvas, x: i32, y: i32) {
-    c.disc(x, y, 38, alpha(MOONLIGHT, 14));
-    c.disc(x, y, 28, alpha(MOONLIGHT, 20));
-    c.disc(x, y, 20, alpha(MOONLIGHT, 34));
+/// The part of the window where the night is really seen. A cut moon or half a chest
+/// looks like a mistake, so things are drawn only when they fit in whole.
+pub struct Sight(Rect);
+
+impl Sight {
+    fn of(c: &Canvas, scene: Rect) -> Self {
+        let (w, h) = (c.width(), c.height());
+        // The app puts the scene in the middle of what its panels leave free; a scene in
+        // the middle of the whole canvas has no panels around it.
+        if (scene.x - (w - scene.right())).abs() <= 1 {
+            return Self(Rect::new(0, 0, w, h));
+        }
+        let (left, top, bottom) = guild_kit::PANELS;
+        Self(Rect::new(left, top, w - left, h - top - bottom))
+    }
+
+    pub fn top(&self) -> i32 {
+        self.0.y
+    }
+
+    pub fn fits(&self, r: Rect) -> bool {
+        self.0.intersect(&r) == r
+    }
+}
+
+fn moon(c: &mut Canvas, see: &Sight, x: i32, y: i32) {
+    let around = |r: i32| Rect::new(x - r, y - r, 2 * r + 1, 2 * r + 1);
+    if !see.fits(around(20)) {
+        return;
+    }
+    for (r, strength) in [(38, 14), (28, 20), (20, 34)] {
+        if see.fits(around(r)) {
+            c.disc(x, y, r, alpha(MOONLIGHT, strength));
+        }
+    }
     c.disc(x, y, 14, MOON);
     for (dx, dy, r) in [(4, 3, 4), (-6, -4, 2), (-4, 6, 2), (6, -6, 1)] {
         c.disc(x + dx, y + dy, r, MOON_DARK);
@@ -216,22 +251,26 @@ fn moon(c: &mut Canvas, x: i32, y: i32) {
     }
 }
 
-fn clouds(c: &mut Canvas, ox: i32, oy: i32) {
+fn clouds(c: &mut Canvas, see: &Sight, ox: i32, oy: i32) {
     let tone = alpha(SKY[6], 120);
     let top = alpha(STAR_DIM, 90);
     for (x, y, w) in [
         (-96, 38, 58),
-        (-240, 84, 74),
-        (-190, -40, 52),
-        (-70, -86, 70),
-        (150, -70, 90),
-        (330, -104, 66),
-        (498, 34, 62),
-        (600, -30, 80),
-        (690, 86, 70),
-        (470, -66, 48),
+        (-160, 84, 74),
+        (-150, -40, 52),
+        (-80, -74, 70),
+        (140, -72, 60),
+        (300, -56, 66),
+        (520, 34, 62),
+        (560, -30, 80),
+        (590, 86, 54),
+        (468, -62, 48),
+        (24, -34, 44),
     ] {
         let (x, y) = (ox + x, oy + y);
+        if !see.fits(Rect::new(x, y - 2, w, 5)) {
+            continue;
+        }
         c.hline(x + 8, y - 2, w - 26, top);
         c.hline(x + 4, y - 1, w - 12, tone);
         c.hline(x, y, w, tone);
@@ -350,142 +389,8 @@ fn fir(c: &mut Canvas, x: i32, base: i32, h: i32, color: Color) {
     }
 }
 
-/// The parts of the castle that stand out of the scene: side towers, spires, a chimney.
-fn towers(c: &mut Canvas, ox: i32, oy: i32) {
-    let night = [0.50, 0.50, 0.74];
-    // Side towers.
-    for (x, w, top) in [(-30, 30, 44), (WIDTH, 34, 92)] {
-        let r = Rect::new(ox + x, oy + top, w, GROUND - top);
-        round_wall(c, r, night, 11 + x);
-        crown(c, Rect::new(r.x - 3, r.y - 8, w + 6, 10), night);
-        for (i, dy) in [34, 92, 150].into_iter().enumerate() {
-            let wx = r.x + w / 2 - 3 + (i as i32 % 2) * 4;
-            if r.y + dy < oy + GROUND - 40 {
-                slit(c, wx, r.y + dy, i != 1);
-            }
-        }
-    }
-    // A lower wall that goes on to the right.
-    let r = Rect::new(ox + WIDTH + 34, oy + 206, 96, GROUND - 206);
-    round_wall(c, r, night, 77);
-    crown(c, Rect::new(r.x, r.y - 7, r.w + 3, 9), night);
-    slit(c, r.x + 30, r.y + 26, true);
-    slit(c, r.x + 66, r.y + 26, false);
-    // Over the roof of the scene.
-    let r = Rect::new(ox + 206, oy - 34, 68, 34);
-    round_wall(c, r, night, 5);
-    slit(c, r.x + 20, r.y + 10, true);
-    slit(c, r.x + 43, r.y + 10, true);
-    spire(c, r.x + 34, r.y, 40, 62, &WINE, night);
-    let r = Rect::new(ox + 396, oy - 26, 58, 26);
-    round_wall(c, r, night, 6);
-    slit(c, r.x + 26, r.y + 7, true);
-    spire(c, r.x + 29, r.y, 35, 74, &PLUM, night);
-    let r = Rect::new(ox + 84, oy - 20, 18, 20);
-    masonry(c, r, &dimmed(&BRICK, night), (7, 4), 3);
-    c.rect(r.x - 2, r.y - 3, 22, 4, dimmed(&STONE, night).light);
-    for (i, (dx, dy, rad)) in [
-        (6, -8, 3),
-        (10, -16, 4),
-        (16, -26, 5),
-        (25, -38, 6),
-        (37, -52, 5),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        c.disc(r.x + dx, r.y + dy, rad, alpha(STAR_DIM, 96 - 15 * i as u8));
-    }
-}
-
-fn dimmed(t: &Tones, night: [f32; 3]) -> Tones {
-    use crate::paint::times;
-    Tones {
-        dark: times(t.dark, night),
-        base: times(t.base, night),
-        light: times(t.light, night),
-    }
-}
-
-/// A round tower wall: masonry with a lit left and a shaded right side.
-fn round_wall(c: &mut Canvas, r: Rect, night: [f32; 3], seed: i32) {
-    let t = dimmed(&STONE_COLD, night);
-    masonry(c, r, &t, (13, 7), seed);
-    let part = r.w / 5;
-    c.rect(r.x, r.y, 1, r.h, t.light);
-    c.rect(r.x + 1, r.y, part - 1, r.h, alpha(t.light, 60));
-    c.rect(r.right() - 2 * part, r.y, part, r.h, alpha(t.dark, 110));
-    c.rect(
-        r.right() - part,
-        r.y,
-        part,
-        r.h,
-        alpha(shade(t.dark, 90), 170),
-    );
-}
-
-/// Battlements on top of a wall.
-fn crown(c: &mut Canvas, r: Rect, night: [f32; 3]) {
-    let t = dimmed(&STONE_COLD, night);
-    let mut x = r.x;
-    while x < r.right() {
-        let w = 6.min(r.right() - x);
-        c.rect(x, r.y, w, 6, t.base);
-        c.hline(x, r.y, w, t.light);
-        c.vline(x, r.y, 6, t.light);
-        c.vline(x + w - 1, r.y, 6, t.dark);
-        x += 10;
-    }
-    c.rect(r.x, r.y + 5, r.w, r.h - 5, t.base);
-    c.hline(r.x, r.y + 5, r.w, t.light);
-    c.hline(r.x, r.bottom() - 1, r.w, t.dark);
-}
-
-fn slit(c: &mut Canvas, x: i32, y: i32, lit: bool) {
-    c.rect(x - 1, y - 1, 7, 13, shade(STONE_COLD.dark, 150));
-    let color = if lit { WINDOW_LIT } else { SKY[2] };
-    c.rect(x, y + 1, 5, 10, color);
-    c.hline(x + 1, y, 3, color);
-    c.vline(x + 2, y, 11, shade(STONE_COLD.dark, 120));
-    c.hline(x, y + 5, 5, shade(STONE_COLD.dark, 120));
-}
-
-/// A cone of shingles with a pennant.
-fn spire(c: &mut Canvas, x: i32, base: i32, half: i32, tall: i32, t: &Tones, night: [f32; 3]) {
-    let t = dimmed(t, [night[0] * 1.35, night[1] * 1.35, night[2] * 1.2]);
-    for i in 0..tall {
-        let w = half * (i + 2) / (tall + 1);
-        let y = base - tall + i;
-        for dx in -w..=w {
-            let side = (dx + w) * 5 / (2 * w + 1);
-            let mut color = match side {
-                0 => t.light,
-                1 | 2 => t.base,
-                3 => mix(t.base, t.dark, 140),
-                _ => t.dark,
-            };
-            // Rows of shingles.
-            if i % 5 == 4 || (dx + i / 5 * 3).rem_euclid(6) == 0 && i % 5 > 1 {
-                color = shade(color, 70);
-            }
-            c.set(x + dx, y, color);
-        }
-    }
-    c.hline(x - half, base, 2 * half + 1, shade(t.dark, 90));
-    let top = base - tall;
-    c.vline(x, top - 16, 17, BRASS.dark);
-    for i in 0..7 {
-        c.hline(
-            x + 1,
-            top - 15 + i,
-            13 - 2 * (i - 3).abs(),
-            if i < 3 { WINE.light } else { WINE.base },
-        );
-    }
-}
-
 /// The way to the door: a path, a signpost and a lamp.
-fn road(c: &mut Canvas, ox: i32, oy: i32) {
+fn road(c: &mut Canvas, see: &Sight, ox: i32, oy: i32) {
     let y = oy + GROUND;
     for i in 0..9 {
         let x = ox - 12 - i * 27 - pick(i, 3, 8);
@@ -493,6 +398,21 @@ fn road(c: &mut Canvas, ox: i32, oy: i32) {
         c.hline(x + 1, y + 1, 7, EARTH.light);
     }
     let x = ox - 62;
+    if see.fits(Rect::new(x - 13, y - 37, 28, 37)) {
+        signpost(c, x, y);
+    }
+    let x = ox - 98;
+    if see.fits(Rect::new(x - 16, y - 43, 33, 43)) {
+        street_lamp(c, x, y);
+    }
+    // The guild's stone further away.
+    let x = ox - 148;
+    if see.fits(Rect::new(x - 11, y - 19, 27, 19)) {
+        guild_stone(c, x, y);
+    }
+}
+
+fn signpost(c: &mut Canvas, x: i32, y: i32) {
     outlined(c, Rect::new(x - 12, y - 36, 26, 36), |c| {
         let t = dimmed(&WOOD, [0.78, 0.70, 0.86]);
         c.rect(11, 3, 3, 33, t.base);
@@ -505,7 +425,9 @@ fn road(c: &mut Canvas, ox: i32, oy: i32) {
         }
         c.rect(24, 6, 2, 5, t.base);
     });
-    let x = ox - 88;
+}
+
+fn street_lamp(c: &mut Canvas, x: i32, y: i32) {
     outlined(c, Rect::new(x - 4, y - 32, 9, 32), |c| {
         c.rect(3, 9, 3, 23, IRON.dark);
         c.vline(3, 9, 23, IRON.base);
@@ -515,8 +437,9 @@ fn road(c: &mut Canvas, ox: i32, oy: i32) {
     });
     c.disc(x, y - 27, 16, alpha(FIRE_YELLOW, 22));
     c.disc(x, y - 27, 9, alpha(FIRE_YELLOW, 40));
-    // The guild's stone further away.
-    let x = ox - 196;
+}
+
+fn guild_stone(c: &mut Canvas, x: i32, y: i32) {
     outlined(c, Rect::new(x, y - 18, 15, 18), |c| {
         let t = dimmed(&STONE_COLD, [0.62, 0.62, 0.86]);
         c.soft_rect(Rect::new(0, 0, 15, 20), t.base);
@@ -530,11 +453,14 @@ fn road(c: &mut Canvas, ox: i32, oy: i32) {
     c.disc(x - 4, y - 7, 7, alpha(FIRE_YELLOW, 26));
 }
 
-fn roots(c: &mut Canvas, ox: i32, oy: i32, w: i32) {
+fn roots(c: &mut Canvas, see: &Sight, ox: i32, oy: i32, w: i32) {
     let first = (-ox).div_euclid(90) - 1;
     let last = (w - ox).div_euclid(90) + 1;
     for n in first..=last {
         let (mut x, mut y) = (ox + n * 90 + pick(n, 2, 50), oy + GROUND + 4);
+        if !see.fits(Rect::new(x - 8, y, 18, 28)) {
+            continue;
+        }
         for k in 0..14 {
             c.rect(x, y, 2, 2, mix(EARTH.dark, WOOD.dark, 120));
             x += pick(n * 31 + k, 8, 5) - 2;
