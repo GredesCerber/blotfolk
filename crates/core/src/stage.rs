@@ -616,7 +616,7 @@ impl Stage {
                 Some(b) => {
                     let s = spot_at(Place::Lead, b.index);
                     let at = Spot {
-                        x: s.x + 17,
+                        x: s.x + 20,
                         left: true,
                         behind: false,
                         ..s

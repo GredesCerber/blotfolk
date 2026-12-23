@@ -46,7 +46,7 @@ pub fn draw(ui: &mut Ui, app: &App, r: Rect) {
         if working > 0 {
             let text = working.to_string();
             let w = font::width(&text) + 4;
-            let badge = Rect::new(box_.right() - w + 1, box_.bottom() - 9, w, 10);
+            let badge = Rect::new(box_.x - 1, box_.bottom() - 9, w, 10);
             ui.c.soft_rect(badge, ui.ink.accent);
             ui.c.text(badge.x + 2, badge.y, &text, ui.ink.border);
         }

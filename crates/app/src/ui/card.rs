@@ -140,7 +140,7 @@ fn worker(ui: &mut Ui, app: &App, a: &Agent, r: Rect) -> i32 {
     let time = clock(a.duration(app.view_now()));
     y = line(ui, r, y, label.time, &time, ink.text);
     let tokens = short(a.tokens.headline(), app.lang);
-    y = line(ui, r, y, label.tokens, &tokens, ink.text);
+    y = line(ui, r, y, words.tokens, &tokens, ink.text);
     let cache = short(a.tokens.cache_read, app.lang);
     y = line(ui, r, y, label.cache, &cache, ink.dim);
     y = line(ui, r, y, label.project, &project, ink.text);
@@ -240,7 +240,7 @@ fn log(ui: &mut Ui, app: &App, a: &Agent, r: Rect, label: &Labels) -> i32 {
             end = ui.c.text(end + 3, y, &format!("×{times}"), ui.ink.accent);
         }
         let room = r.right() - 8 - end - 8;
-        if room > 20 {
+        if room > 20 && deed.action != Action::Reporting {
             let tool = font::fit(&deed.tool, room);
             ui.c.text_right(r.right() - 8, y, &tool, ui.ink.dim);
         }

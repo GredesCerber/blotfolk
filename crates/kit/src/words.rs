@@ -24,7 +24,7 @@ pub struct Words {
     pub limit: &'static str,
     pub stopped: &'static str,
     pub vanished: &'static str,
-    /// Heading of the list on the left: "Floors", "Lands".
+    /// Heading of the list on the left: "Projects", "Lands".
     pub projects: &'static str,
     /// The entry for everything: "Whole building", "The realm".
     pub everything: &'static str,
@@ -36,6 +36,8 @@ pub struct Words {
     pub tokens: &'static str,
     /// Short word before a number: "Grade", "Lv".
     pub level: &'static str,
+    /// Heading of the latest tasks on the left.
+    pub tasks: &'static str,
     /// Title of the history panel.
     pub history: &'static str,
     /// Shown over the chat that needs its person.

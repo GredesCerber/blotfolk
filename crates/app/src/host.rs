@@ -356,6 +356,7 @@ fn key(code: KeyCode) -> Option<Key> {
     Some(match code {
         KeyCode::Tab => Key::World,
         KeyCode::KeyH => Key::History,
+        KeyCode::F1 => Key::Help,
         KeyCode::KeyL => Key::Language,
         KeyCode::Escape => Key::Escape,
         KeyCode::Space => Key::Pause,

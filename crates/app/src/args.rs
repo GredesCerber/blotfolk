@@ -21,13 +21,13 @@ Pictures without a window:
   --seconds <n>        length of the animation (default 8)
   --size <WxH>         size in logical pixels (default 640x360)
   --scale <n>          enlargement (default 2)
-  --open <history|card>  open a panel in the picture
+  --open <history|card|help>  open a panel in the picture
 
   -h, --help           this text
   -V, --version        version
 
 Keys: Tab switches the world, H history, L language, Esc closes, Space pauses a replay,
-F11 fills the screen.
+F1 explains the signs, F11 fills the screen.
 The app only reads files, never writes any (except --shot and --gif) and never
 connects to the network.
 ";
@@ -36,6 +36,7 @@ connects to the network.
 pub enum Panel {
     #[default]
     None,
+    Help,
     History,
     Card,
 }
@@ -118,6 +119,7 @@ pub fn parse(list: impl IntoIterator<Item = String>) -> Result<Parsed, String> {
             "--open" => {
                 args.open = match value()?.as_str() {
                     "history" => Panel::History,
+                    "help" => Panel::Help,
                     "card" => Panel::Card,
                     other => return Err(format!("unknown panel: {other}")),
                 }

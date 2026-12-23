@@ -87,12 +87,12 @@ pub fn draw(ui: &mut Ui, app: &App, scene: Rect) {
             );
             let time = hour(a.started, app.offset);
             let mut x = c.text(r.x + 12, r.y + 13, &time, ink.dim) + 6;
-            x = c.text(
-                x,
-                r.y + 13,
-                &font::fit(words.role(a.intro.role), 70),
-                ink.dim,
-            );
+            // How it ended says more than who it was, when it did not end well.
+            let (word, tone) = match a.outcome() {
+                Some(o) if !o.is_good() => (words.outcome(o), ink.bad),
+                _ => (words.role(a.intro.role), ink.dim),
+            };
+            x = c.text(x, r.y + 13, &font::fit(word, 92), tone);
             let end = format!(
                 "{}  {}",
                 clock(a.duration(app.now)),

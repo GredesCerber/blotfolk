@@ -53,6 +53,7 @@ pub enum Input {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
     World,
+    Help,
     History,
     Language,
     Escape,
@@ -377,6 +378,7 @@ impl App {
             Input::Key(key) => {
                 let command = match key {
                     Key::World => Command::World(1 - self.world),
+                    Key::Help => Command::Help,
                     Key::History => Command::History,
                     Key::Language => Command::Language,
                     Key::Escape => Command::Close,
@@ -407,6 +409,12 @@ impl App {
                     Lang::Ru => Lang::En,
                     Lang::En => Lang::Ru,
                 }
+            }
+            Command::Help => {
+                self.panel = match self.panel {
+                    Panel::Help => Panel::None,
+                    _ => Panel::Help,
+                };
             }
             Command::History => {
                 self.panel = match self.panel {
@@ -550,13 +558,19 @@ impl App {
             c.blit_opaque(base, 0, 0);
         }
 
-        let hits = std::mem::take(&mut self.hits);
-        let over_panel = |x, y| hits.iter().any(|h: &Hit| h.area.contains(x, y));
+        // A line of a list points at its owner, the scene at whoever is under the mouse.
+        let hover = self.mouse.and_then(|(x, y)| {
+            match self.hits.iter().rev().find(|h| h.area.contains(x, y)) {
+                Some(Hit {
+                    command: Command::Select(id),
+                    ..
+                }) => Some(*id),
+                Some(_) => None,
+                None => self.actor_under(x, y),
+            }
+        });
         let marks = Marks {
-            hover: self
-                .mouse
-                .filter(|(x, y)| !over_panel(*x, *y))
-                .and_then(|(x, y)| self.actor_under(x, y)),
+            hover,
             selected: self.selected,
         };
         let mut painter = self.painters[self.world]

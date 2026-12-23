@@ -62,22 +62,45 @@ impl Painter {
             world.paint_monster(c, m, MONSTER_X, FLOORS[0], time);
         }
 
+        // Passers-by keep to the wall: nobody walks over a face. Then come those behind
+        // the desks, the desks, and those who stand in front of them.
         let mut order: Vec<&Actor> = stage.actors.iter().collect();
-        order.sort_by_key(|a| (lane(a), a.id));
-        for a in order.iter().filter(|a| a.behind) {
+        order.sort_by_key(|a| (depth(a), lane(a), a.id));
+        let front = order.partition_point(|a| depth(a) < Depth::Room);
+        for a in &order[..front] {
             self.actor(c, a, marks, time);
         }
         c.blit(&self.front, 0, 0);
-        for a in order.iter().filter(|a| !a.behind) {
+        for a in &order[front..] {
             self.actor(c, a, marks, time);
         }
         world.paint_air(c, stage, time);
         for e in &stage.effects {
             world.paint_effect(c, e);
         }
-        for a in &order {
-            let (x, y) = spot_of(a);
-            emote::draw(c, a, x, y - 25 - hat_height(world, a.figure), time);
+        // Bubbles do not cover each other: those of people at their places come first,
+        // a passer-by waits until there is room.
+        let mut taken: Vec<Rect> = Vec::new();
+        let named = |a: &Actor| marks.hover == Some(a.id) || marks.selected == Some(a.id);
+        let (walking, standing): (Vec<&Actor>, Vec<&Actor>) =
+            order.iter().partition(|a| a.act == Act::Walk);
+        for a in standing.into_iter().chain(walking) {
+            if named(a) || !emote::is_shown(a) {
+                continue;
+            }
+            let (x, mut y) = spot_of(a);
+            y -= 25 + hat_height(world, a.figure);
+            let mut area = Rect::new(x - 7, y - 14, 15, 12);
+            let is_free = |r: &Rect| taken.iter().all(|t| t.intersect(r).is_empty());
+            if !is_free(&area) {
+                area.y -= 13;
+                if a.act == Act::Walk || !is_free(&area) {
+                    continue;
+                }
+                y -= 13;
+            }
+            taken.push(area);
+            emote::draw(c, a, x, y, time);
         }
         if stage.hidden > 0 {
             let text = format!("+{}", stage.hidden);
@@ -122,12 +145,34 @@ fn held(world: &dyn World, a: &Actor) -> Option<Art> {
     }
 }
 
-/// Walkers keep to slightly different lines, so that groups have depth.
-fn lane(a: &Actor) -> i32 {
+/// Order of drawing, from the wall to the viewer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Depth {
+    Passing,
+    BehindDesk,
+    Room,
+    InFrontOfDesk,
+}
+
+fn depth(a: &Actor) -> Depth {
+    let at_desks = matches!(a.place, Place::Lead | Place::Write);
     if a.act == Act::Walk && !a.on_stairs {
-        1 + (a.id.seed() % 3) as i32
+        Depth::Passing
+    } else if a.behind {
+        Depth::BehindDesk
+    } else if at_desks && a.act != Act::Walk {
+        Depth::InFrontOfDesk
     } else {
-        0
+        Depth::Room
+    }
+}
+
+/// How many pixels the feet are below the line of the floor: groups get depth.
+fn lane(a: &Actor) -> i32 {
+    match depth(a) {
+        Depth::Passing => -1 - (a.id.seed() % 2) as i32,
+        Depth::InFrontOfDesk => 4,
+        Depth::BehindDesk | Depth::Room => 0,
     }
 }
 
@@ -157,12 +202,13 @@ pub fn actor_at(stage: &Stage, x: i32, y: i32) -> Option<ActorId> {
         .map(|a| a.id)
 }
 
+/// The name of an actor, in the place of its bubble.
 fn tag(c: &mut Canvas, world: &dyn World, a: &Actor, text: &str) {
-    let text = font::fit(text, 150);
+    let text = font::fit(text, 170);
     let (x, y) = spot_of(a);
     let w = font::width(&text) + 11;
     let left = (x - w / 2).clamp(1, WIDTH - w - 1);
-    let top = (y - 52 - hat_height(world, a.figure)).max(1);
+    let top = (y - 38 - hat_height(world, a.figure)).max(1);
     let r = Rect::new(left, top, w, 12);
     c.soft_rect(
         Rect::new(r.x - 1, r.y - 1, r.w + 2, r.h + 2),
@@ -172,6 +218,9 @@ fn tag(c: &mut Canvas, world: &dyn World, a: &Actor, text: &str) {
     c.rect(left + 3, top + 3, 3, 6, figure_color(a.figure));
     c.rect(left + 3, top + 3, 3, 2, banner_color(a.banner));
     c.text(left + 8, top, &text, WHITE);
+    for i in 0..3 {
+        c.rect(x - 2 + i, r.bottom() + i, 5 - 2 * i, 1, OUTLINE);
+    }
 }
 
 /// The common look of short effects.

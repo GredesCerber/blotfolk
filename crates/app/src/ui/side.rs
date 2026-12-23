@@ -5,7 +5,7 @@ use guild_core::model::{Agent, Filter, ProjectRow};
 use guild_core::stage::ActorId;
 use guild_gfx::canvas::Rect;
 use guild_gfx::font;
-use guild_kit::palette::{banner_color, role_color};
+use guild_kit::palette::banner_color;
 
 use super::history::mark;
 use super::{Command, Ui, chat_title};
@@ -15,7 +15,7 @@ use crate::text::{labels, wrap};
 const ROW: i32 = 15;
 const CHAT_ROW: i32 = 13;
 const NEWS_ROW: i32 = 12;
-const MAX_NEWS: i32 = 9;
+const MAX_NEWS: i32 = 40;
 
 pub fn draw(ui: &mut Ui, app: &App, r: Rect) {
     ui.panel(r);
@@ -119,7 +119,7 @@ pub fn draw(ui: &mut Ui, app: &App, r: Rect) {
 fn news(ui: &mut Ui, app: &App, r: Rect) {
     ui.c.hline(r.x + 3, r.y, r.w - 6, ui.ink.border);
     ui.c.hline(r.x + 3, r.y + 1, r.w - 6, ui.ink.raised);
-    ui.heading(r.x + 4, r.y + 5, labels(app.lang).news);
+    ui.heading(r.x + 4, r.y + 5, app.theme().words(app.lang).tasks);
     let when = |a: &Agent| -> Millis { a.ended.map_or(a.started, |(at, _)| at) };
     let mut last: Vec<&Agent> = app.guild.visible(&app.filter, app.since()).collect();
     last.sort_by_key(|a| (-when(a), a.id));
@@ -129,7 +129,8 @@ fn news(ui: &mut Ui, app: &App, r: Rect) {
         if ui.hot(row) {
             ui.c.soft_rect(row, ui.ink.raised);
         }
-        ui.c.rect(row.x + 4, row.y + 3, 2, 6, role_color(a.intro.role));
+        let banner = app.guild.banner(&app.guild.project_of(a.intro.chat));
+        ui.c.rect(row.x + 4, row.y + 3, 2, 6, banner_color(banner));
         let (sign, good) = mark(a.outcome());
         let color = match good {
             None => ui.ink.warn,

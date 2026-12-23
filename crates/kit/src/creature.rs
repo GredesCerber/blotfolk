@@ -149,7 +149,7 @@ fn pose_of(actor: &Actor, time: f32) -> Pose {
             }
         }
         Act::HandOver(at) => {
-            let reach = if (0.3..1.0).contains(&at) { 4 } else { 2 };
+            let reach = if (0.3..1.0).contains(&at) { 3 } else { 2 };
             (p.near, p.far) = ((reach, -3), (reach - 1, -3));
             p.eyes = if at > 0.7 {
                 Eyes::Happy

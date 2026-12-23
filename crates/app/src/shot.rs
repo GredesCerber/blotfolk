@@ -117,7 +117,7 @@ fn live(args: &Args, lang: Lang) -> io::Result<Show> {
 fn open(app: &mut App, panel: &Panel) {
     match panel {
         Panel::None => {}
-        Panel::History => app.panel = Panel::History,
+        Panel::History | Panel::Help => app.panel = panel.clone(),
         Panel::Card => {
             // Somebody with a long log makes the best card.
             let best = app

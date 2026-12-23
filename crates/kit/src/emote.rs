@@ -135,6 +135,17 @@ fn sign(c: &mut Canvas, x: i32, y: i32, paper: Color, rows: &[&str]) {
     c.sprite(rows, &COLORS, r.x + (r.w - w) / 2, r.y + 2, false);
 }
 
+/// The actor has something to say.
+pub fn is_shown(actor: &Actor) -> bool {
+    let resting_lead =
+        matches!(actor.id, ActorId::Lead(_)) && actor.action == Action::Waiting && !actor.asking;
+    match actor.act {
+        Act::HandOver(_) | Act::Poof(_) => false,
+        Act::Grief(..) => true,
+        _ => !(actor.outcome().is_some() || actor.parcel || resting_lead),
+    }
+}
+
 /// The bubble of an actor; `(x, y)` is the point just above its head.
 pub fn draw(c: &mut Canvas, actor: &Actor, x: i32, y: i32, time: f32) {
     if actor.asking {

@@ -8,7 +8,7 @@ use guild_kit::Lang;
 use super::{Command, Ui};
 use crate::app::{App, Mode};
 use crate::args::Panel;
-use crate::text::{clock, labels, short};
+use crate::text::{labels, short, span};
 
 pub fn draw(ui: &mut Ui, app: &App, r: Rect) {
     ui.panel(r);
@@ -30,7 +30,14 @@ pub fn draw(ui: &mut Ui, app: &App, r: Rect) {
     }
 
     // Buttons on the right.
-    let mut right = r.right() - 5;
+    let mut right = r.right() - 5 - 16;
+    ui.button(
+        Rect::new(right, y, 16, 16),
+        "?",
+        app.panel == Panel::Help,
+        Command::Help,
+    );
+    right -= 3;
     let lang = match app.lang {
         Lang::Ru => "RU",
         Lang::En => "EN",
@@ -45,7 +52,7 @@ pub fn draw(ui: &mut Ui, app: &App, r: Rect) {
         app.panel == Panel::History,
         Command::History,
     );
-    right -= 8;
+    right -= 6;
 
     let (guild, _) = app.view();
     let counters = if app.replay.is_some() {
@@ -109,7 +116,7 @@ fn numbers(c: &Counters, lang: Lang) -> [String; 5] {
         c.working.to_string(),
         c.done.to_string(),
         c.failed.to_string(),
-        clock(c.time),
+        span(c.time, lang),
         short(c.tokens.headline(), lang),
     ]
 }

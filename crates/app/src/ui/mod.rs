@@ -2,6 +2,7 @@
 //! which places can be clicked; there are no widgets with a life of their own.
 
 mod card;
+mod help;
 mod history;
 mod replay;
 mod roster;
@@ -30,6 +31,7 @@ pub enum Command {
     Nothing,
     World(usize),
     Language,
+    Help,
     History,
     Filter(Filter),
     Select(ActorId),
@@ -175,6 +177,7 @@ pub fn draw(c: &mut Canvas, app: &App) -> Drawn {
     }
     match app.panel {
         Panel::None => {}
+        Panel::Help => help::draw(&mut ui, app, scene),
         Panel::History => history::draw(&mut ui, app, scene),
         Panel::Card => card::draw(&mut ui, app, scene),
     }

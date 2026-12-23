@@ -30,7 +30,19 @@ pub struct Labels {
     pub untitled: &'static str,
     pub parent: &'static str,
     pub phase: &'static str,
-    pub news: &'static str,
+    pub help: &'static str,
+    pub bubbles: &'static str,
+    pub marks: &'static str,
+    pub people: &'static str,
+    pub is_working: &'static str,
+    /// Plain names of the actions, in the order of `Action::ALL`.
+    pub actions: [&'static str; 9],
+    pub lead_is: &'static str,
+    pub lead_asks: &'static str,
+    pub flag_is: &'static str,
+    pub fight_is: &'static str,
+    pub level_is: &'static str,
+    pub key_list: &'static str,
     pub loading: &'static str,
     pub no_replay: &'static str,
     pub lost: &'static str,
@@ -63,7 +75,28 @@ static RU: Labels = Labels {
     untitled: "Без названия",
     parent: "Позвал",
     phase: "Этап",
-    news: "Новости",
+    help: "Что есть что",
+    bubbles: "Облачко над головой: чем занят сейчас",
+    marks: "Значки задач",
+    people: "Кто здесь",
+    is_working: "работает",
+    actions: [
+        "думает",
+        "читает",
+        "ищет",
+        "в интернете",
+        "пишет",
+        "запускает команду",
+        "раздаёт задачи",
+        "ждёт",
+        "сдаёт работу",
+    ],
+    lead_is: "в короне: главный чат, ему несут результаты",
+    lead_asks: "машет рукой: чат ждёт вашего ответа",
+    flag_is: "цвет проекта: полоска в списке и деталь одежды",
+    fight_is: "Чудище выходит, когда упала проверка или тест, и сдаётся, когда они прошли.",
+    level_is: "Внизу роли: чем больше сделано работ, тем выше уровень.",
+    key_list: "Tab мир · H история · L язык · F11 весь экран · Esc закрыть",
     loading: "Загружаю…",
     no_replay: "Запись не читается",
     lost: "Чтение остановилось: откройте программу заново",
@@ -96,7 +129,28 @@ static EN: Labels = Labels {
     untitled: "Untitled",
     parent: "Called by",
     phase: "Phase",
-    news: "News",
+    help: "What is what",
+    bubbles: "Bubble over a head: what it does now",
+    marks: "Marks of tasks",
+    people: "Who is here",
+    is_working: "at work",
+    actions: [
+        "thinks",
+        "reads",
+        "searches",
+        "on the web",
+        "writes",
+        "runs a command",
+        "hands out tasks",
+        "waits",
+        "turns in the work",
+    ],
+    lead_is: "with a crown: a main chat, results go to it",
+    lead_asks: "waves a hand: the chat waits for your answer",
+    flag_is: "project colour: the stripe in lists and a bit of clothing",
+    fight_is: "The monster comes when a check or a test fails and gives up when it passes.",
+    level_is: "Below are the roles: the more work done, the higher the level.",
+    key_list: "Tab world · H history · L language · F11 full screen · Esc close",
     loading: "Loading…",
     no_replay: "The record cannot be read",
     lost: "Reading has stopped: please restart the app",
@@ -117,6 +171,20 @@ pub fn clock(ms: Millis) -> String {
         format!("{h}:{m:02}:{s:02}")
     } else {
         format!("{m}:{s:02}")
+    }
+}
+
+/// A long time in words: `42 м`, `1 ч 43 м`, `46 ч`.
+pub fn span(ms: Millis, lang: Lang) -> String {
+    let (h, m) = match lang {
+        Lang::Ru => ("ч", "м"),
+        Lang::En => ("h", "m"),
+    };
+    let minutes = ms.max(0) / 60_000;
+    match (minutes / 60, minutes % 60) {
+        (0, rest) => format!("{rest} {m}"),
+        (hours @ 1..10, rest) => format!("{hours} {h} {rest} {m}"),
+        (hours, _) => format!("{hours} {h}"),
     }
 }
 
@@ -180,6 +248,9 @@ mod tests {
         assert_eq!(clock(727_000), "12:07");
         assert_eq!(clock(5_047_000), "1:24:07");
         assert_eq!(clock(-5), "0:00");
+        assert_eq!(span(42 * 60_000, Lang::Ru), "42 м");
+        assert_eq!(span(103 * 60_000, Lang::En), "1 h 43 m");
+        assert_eq!(span(46 * 3_600_000 + 9, Lang::Ru), "46 ч");
         assert_eq!(hour(0, 5 * 3_600_000), "05:00");
         assert_eq!(hour(-60_000, 0), "23:59");
     }
