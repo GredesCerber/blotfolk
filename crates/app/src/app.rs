@@ -1,0 +1,533 @@
+//! State of the application, its input, and one `render`. No window, no threads.
+
+use std::sync::Arc;
+
+use guild_core::event::{AgentId, ChatId, Event, EventKind, Millis};
+use guild_core::layout;
+use guild_core::model::{Filter, Guild};
+use guild_core::stage::{ActorId, Stage};
+use guild_gfx::Canvas;
+use guild_gfx::canvas::Rect;
+use guild_kit::scene::{Marks, Painter, actor_at};
+use guild_kit::{Lang, World};
+
+use crate::args::Panel;
+use crate::ui::{self, Command, Hit};
+
+/// The smallest canvas the panels fit on.
+pub const MIN_SIZE: (i32, i32) = (640, 360);
+
+const HOUR: Millis = 3_600_000;
+/// A "day" begins at five in the morning: work after midnight belongs to yesterday.
+const DAY_START: Millis = 5 * HOUR;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Live,
+    Demo,
+}
+
+/// How often the picture has to change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pace {
+    /// Somebody walks or something happens.
+    Lively,
+    /// People work at their places.
+    Calm,
+    /// Nobody is here.
+    Quiet,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Input {
+    Move(i32, i32),
+    Leave,
+    Click(i32, i32),
+    /// Lines, positive is up.
+    Wheel(f32),
+    Key(Key),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Key {
+    World,
+    History,
+    Language,
+    Escape,
+    Pause,
+    Up,
+    Down,
+}
+
+/// What the host has to do after an input.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Request {
+    /// Load all events of this run and give them to [`App::play`].
+    Replay(AgentId),
+}
+
+/// A finished run shown again from its events.
+pub struct Replay {
+    pub agent: AgentId,
+    events: Vec<Event>,
+    next: usize,
+    pub guild: Guild,
+    pub stage: Stage,
+    /// Moment of the run on screen.
+    pub clock: f64,
+    pub from: Millis,
+    pub to: Millis,
+    pub speed: f32,
+    pub paused: bool,
+    /// Extra seconds after the last event, for the hand-over and the way out.
+    tail: f32,
+}
+
+const REPLAY_TAIL: f32 = 16.0;
+pub const SPEEDS: [f32; 7] = [1.0, 2.0, 5.0, 10.0, 20.0, 60.0, 180.0];
+
+impl Replay {
+    fn new(agent: AgentId, events: Vec<Event>) -> Option<Self> {
+        let is_run = |e: &&Event| !matches!(e.kind, EventKind::Chat { .. });
+        let from = events.iter().filter(is_run).map(|e| e.at).min()?;
+        let to = events.iter().map(|e| e.at).max()?;
+        // About 40 seconds for the whole run, whatever its length.
+        let wanted = (to - from) as f32 / 40_000.0;
+        let speed = SPEEDS
+            .into_iter()
+            .find(|s| *s >= wanted)
+            .unwrap_or(SPEEDS[SPEEDS.len() - 1]);
+        let mut replay = Self {
+            agent,
+            events,
+            next: 0,
+            guild: Guild::new(),
+            stage: Stage::new(),
+            clock: from as f64,
+            from,
+            to,
+            speed,
+            paused: false,
+            tail: 0.0,
+        };
+        replay.jump(from);
+        Some(replay)
+    }
+
+    /// Rebuilds everything for another moment of the run.
+    pub fn jump(&mut self, at: Millis) {
+        self.guild = Guild::new();
+        self.stage = Stage::new();
+        self.next = 0;
+        self.clock = at.clamp(self.from, self.to) as f64;
+        self.tail = 0.0;
+        self.feed();
+        if at > self.from {
+            self.stage.snap(&self.guild, &Filter::All);
+        } else {
+            self.stage.sync(&self.guild, &Filter::All);
+        }
+    }
+
+    fn feed(&mut self) -> bool {
+        let before = self.next;
+        while let Some(e) = self.events.get(self.next) {
+            if e.at as f64 > self.clock {
+                break;
+            }
+            self.guild.apply(e);
+            self.next += 1;
+        }
+        self.next != before
+    }
+
+    pub fn is_over(&self) -> bool {
+        self.clock >= self.to as f64 && self.tail >= REPLAY_TAIL
+    }
+
+    fn update(&mut self, dt: f32) {
+        if self.paused || self.is_over() {
+            return;
+        }
+        if self.clock >= self.to as f64 {
+            self.tail += dt;
+        }
+        self.clock = (self.clock + f64::from(dt * self.speed) * 1000.0).min(self.to as f64);
+        if self.feed() {
+            self.stage.sync(&self.guild, &Filter::All);
+        }
+        // People walk faster in a fast replay, but still walk.
+        self.stage.tick(dt * self.speed.clamp(1.0, 2.5));
+        self.stage.sync(&self.guild, &Filter::All);
+    }
+
+    /// 0 at the beginning, 1 at the end.
+    pub fn progress(&self) -> f32 {
+        let whole = (self.to - self.from).max(1) as f64;
+        ((self.clock - self.from as f64) / whole) as f32
+    }
+}
+
+pub struct App {
+    pub mode: Mode,
+    pub guild: Guild,
+    pub stage: Stage,
+    pub replay: Option<Replay>,
+    pub filter: Filter,
+    pub lang: Lang,
+    pub world: usize,
+    pub panel: Panel,
+    pub selected: Option<ActorId>,
+    /// The card is on the left side of the scene.
+    pub card_left: bool,
+    pub history_scroll: i32,
+    pub projects_scroll: i32,
+    pub now: Millis,
+    /// Local time zone.
+    pub offset: Millis,
+    /// Bytes of old records still to be read.
+    pub backlog: u64,
+    /// No transcripts on this computer.
+    pub no_home: bool,
+    pub mouse: Option<(i32, i32)>,
+    worlds: [&'static dyn World; 2],
+    painters: [Option<Painter>; 2],
+    /// Everything around the scene, kept until the size or the world changes.
+    base: Option<(usize, Canvas)>,
+    hits: Vec<Hit>,
+    scene: Rect,
+}
+
+impl App {
+    pub fn new(mode: Mode, world: usize, lang: Lang, now: Millis, offset: Millis) -> Self {
+        static OFFICE: guild_office::Office = guild_office::Office;
+        static DND: guild_dnd::Dnd = guild_dnd::Dnd;
+        Self {
+            mode,
+            guild: Guild::new(),
+            stage: Stage::new(),
+            replay: None,
+            filter: Filter::All,
+            lang,
+            world: world.min(1),
+            panel: Panel::None,
+            selected: None,
+            card_left: false,
+            history_scroll: 0,
+            projects_scroll: 0,
+            now,
+            offset,
+            backlog: 0,
+            no_home: false,
+            mouse: None,
+            worlds: [&OFFICE, &DND],
+            painters: [None, None],
+            base: None,
+            hits: Vec::new(),
+            scene: Rect::default(),
+        }
+    }
+
+    pub fn theme(&self) -> &'static dyn World {
+        self.worlds[self.world]
+    }
+
+    pub fn themes(&self) -> [&'static dyn World; 2] {
+        self.worlds
+    }
+
+    /// Beginning of the current day.
+    pub fn since(&self) -> Millis {
+        let local = self.now + self.offset - DAY_START;
+        local - local.rem_euclid(24 * HOUR) + DAY_START - self.offset
+    }
+
+    /// State and stage on screen: the replay's or the live ones.
+    pub fn view(&self) -> (&Guild, &Stage) {
+        match &self.replay {
+            Some(r) => (&r.guild, &r.stage),
+            None => (&self.guild, &self.stage),
+        }
+    }
+
+    /// Time on screen: the replay's or the real one.
+    pub fn view_now(&self) -> Millis {
+        self.replay.as_ref().map_or(self.now, |r| r.clock as Millis)
+    }
+
+    /// Takes the first events and puts everybody to their places at once.
+    pub fn begin(&mut self, events: &[Event]) {
+        for e in events {
+            self.guild.apply(e);
+        }
+        self.stage.snap(&self.guild, &self.filter);
+    }
+
+    /// Moves time by `dt` seconds of stage time and takes new events.
+    pub fn update(&mut self, now: Millis, dt: f32, events: &[Event]) {
+        self.now = now;
+        for e in events {
+            self.guild.apply(e);
+        }
+        if let Some(replay) = &mut self.replay {
+            replay.update(dt);
+        }
+        self.stage.sync(&self.guild, &self.filter);
+        self.stage.tick(dt);
+        if self.replay.is_none()
+            && let Some(id) = self.selected
+            && !self.knows(id)
+        {
+            self.selected = None;
+        }
+    }
+
+    fn knows(&self, id: ActorId) -> bool {
+        match id {
+            ActorId::Lead(c) => self.guild.chats.contains_key(&c),
+            ActorId::Worker(a) => self.guild.agents.contains_key(&a),
+        }
+    }
+
+    pub fn play(&mut self, agent: AgentId, events: Vec<Event>) {
+        self.replay = Replay::new(agent, events);
+        if self.replay.is_some() {
+            self.selected = Some(ActorId::Worker(agent));
+            self.panel = Panel::None;
+        }
+    }
+
+    pub fn pace(&self) -> Pace {
+        let (_, stage) = self.view();
+        if self
+            .replay
+            .as_ref()
+            .is_some_and(|r| r.paused || r.is_over())
+        {
+            Pace::Quiet
+        } else if stage.is_lively() || self.replay.is_some() {
+            Pace::Lively
+        } else if stage
+            .actors
+            .iter()
+            .any(|a| a.place != layout::Place::Rest || a.asking)
+        {
+            Pace::Calm
+        } else {
+            Pace::Quiet
+        }
+    }
+
+    pub fn input(&mut self, input: Input) -> Option<Request> {
+        match input {
+            Input::Move(x, y) => self.mouse = Some((x, y)),
+            Input::Leave => self.mouse = None,
+            Input::Click(x, y) => {
+                self.mouse = Some((x, y));
+                let hit = self.hits.iter().rev().find(|h| h.area.contains(x, y));
+                if let Some(command) = hit.map(|h| h.command.clone()) {
+                    return self.command(command, x);
+                }
+                let picked = self.actor_under(x, y);
+                self.select(picked);
+            }
+            Input::Wheel(lines) => {
+                let step = (-lines * 26.0) as i32;
+                if self.panel == Panel::History
+                    && self.mouse.is_some_and(|(x, _)| x >= ui::SIDE_WIDTH)
+                {
+                    self.history_scroll = (self.history_scroll + step).max(0);
+                } else {
+                    self.projects_scroll = (self.projects_scroll + step).max(0);
+                }
+            }
+            Input::Key(key) => {
+                let command = match key {
+                    Key::World => Command::World(1 - self.world),
+                    Key::History => Command::History,
+                    Key::Language => Command::Language,
+                    Key::Escape => Command::Close,
+                    Key::Pause => Command::Pause,
+                    Key::Up => return self.input(Input::Wheel(1.0)),
+                    Key::Down => return self.input(Input::Wheel(-1.0)),
+                };
+                return self.command(command, 0);
+            }
+        }
+        None
+    }
+
+    fn command(&mut self, command: Command, x: i32) -> Option<Request> {
+        match command {
+            Command::Nothing => {}
+            Command::World(n) => self.world = n.min(1),
+            Command::Language => {
+                self.lang = match self.lang {
+                    Lang::Ru => Lang::En,
+                    Lang::En => Lang::Ru,
+                }
+            }
+            Command::History => {
+                self.panel = match self.panel {
+                    Panel::History => Panel::None,
+                    _ => Panel::History,
+                };
+                self.history_scroll = 0;
+            }
+            Command::Filter(filter) => {
+                self.replay = None;
+                self.set_filter(filter);
+            }
+            Command::Select(id) => self.select(Some(id)),
+            Command::Close => {
+                if self.panel != Panel::None {
+                    self.panel = Panel::None;
+                    self.selected = None;
+                } else if self.replay.is_some() {
+                    self.replay = None;
+                    self.selected = None;
+                }
+            }
+            Command::StopReplay => {
+                self.replay = None;
+                self.selected = None;
+                self.panel = Panel::None;
+            }
+            Command::Replay(agent) => return Some(Request::Replay(agent)),
+            Command::Pause => {
+                if let Some(r) = &mut self.replay {
+                    if r.is_over() {
+                        r.jump(r.from);
+                    } else {
+                        r.paused = !r.paused;
+                    }
+                }
+            }
+            Command::Restart => {
+                if let Some(r) = &mut self.replay {
+                    r.paused = false;
+                    r.jump(r.from);
+                }
+            }
+            Command::Speed => {
+                if let Some(r) = &mut self.replay {
+                    let next = SPEEDS.iter().position(|s| *s > r.speed).unwrap_or(0);
+                    r.speed = SPEEDS[next];
+                }
+            }
+            Command::Seek(bar) => {
+                if let Some(r) = &mut self.replay {
+                    let part = f64::from(x - bar.x) / f64::from(bar.w.max(1));
+                    r.jump(r.from + ((r.to - r.from) as f64 * part) as Millis);
+                }
+            }
+        }
+        None
+    }
+
+    pub fn set_filter(&mut self, filter: Filter) {
+        if self.filter != filter {
+            self.filter = filter;
+            self.stage.snap(&self.guild, &self.filter);
+        }
+    }
+
+    pub fn select(&mut self, id: Option<ActorId>) {
+        self.selected = id;
+        match id {
+            Some(id) => {
+                // The card opens on the side where the actor is not.
+                let x = self.view().1.actor(id).map_or(0.0, |a| a.x);
+                self.card_left = x > layout::WIDTH as f32 / 2.0;
+                self.panel = Panel::Card;
+            }
+            None if self.panel == Panel::Card => self.panel = Panel::None,
+            None => {}
+        }
+    }
+
+    fn actor_under(&self, x: i32, y: i32) -> Option<ActorId> {
+        if !self.scene.contains(x, y) {
+            return None;
+        }
+        actor_at(self.view().1, x - self.scene.x, y - self.scene.y)
+    }
+
+    /// A click at this point would do something.
+    pub fn is_clickable(&self, x: i32, y: i32) -> bool {
+        match self.hits.iter().rev().find(|h| h.area.contains(x, y)) {
+            Some(hit) => hit.command != Command::Nothing,
+            None => self.actor_under(x, y).is_some(),
+        }
+    }
+
+    /// Short text for the name tag over an actor.
+    fn label(&self, id: ActorId) -> String {
+        let (guild, _) = self.view();
+        match id {
+            ActorId::Lead(c) => guild
+                .chats
+                .get(&c)
+                .map_or(String::new(), |c| ui::chat_title(c, self.lang)),
+            ActorId::Worker(a) => guild
+                .agents
+                .get(&a)
+                .map_or(String::new(), |a| a.intro.task.to_string()),
+        }
+    }
+
+    /// Draws everything. The canvas must be at least [`MIN_SIZE`].
+    pub fn render(&mut self, c: &mut Canvas) {
+        let area = ui::scene_area(c.width(), c.height());
+        self.scene = Rect::new(
+            area.x + (area.w - layout::WIDTH) / 2,
+            area.y + (area.h - layout::HEIGHT) / 2,
+            layout::WIDTH,
+            layout::HEIGHT,
+        );
+        let theme = self.theme();
+        let fresh = self.base.as_ref().is_some_and(|(world, base)| {
+            *world == self.world && (base.width(), base.height()) == (c.width(), c.height())
+        });
+        if !fresh {
+            let mut base = Canvas::new(c.width(), c.height());
+            base.clear(theme.ink().back);
+            theme.paint_around(&mut base, self.scene);
+            self.base = Some((self.world, base));
+        }
+        if let Some((_, base)) = &self.base {
+            c.blit(base, 0, 0);
+        }
+
+        let hits = std::mem::take(&mut self.hits);
+        let over_panel = |x, y| hits.iter().any(|h: &Hit| h.area.contains(x, y));
+        let marks = Marks {
+            hover: self
+                .mouse
+                .filter(|(x, y)| !over_panel(*x, *y))
+                .and_then(|(x, y)| self.actor_under(x, y)),
+            selected: self.selected,
+        };
+        let mut painter = self.painters[self.world]
+            .take()
+            .unwrap_or_else(|| Painter::new(theme));
+        c.within(self.scene, |c| {
+            painter.paint(c, self.view().1, &marks, &|id| self.label(id));
+        });
+        self.painters[self.world] = Some(painter);
+        self.hits = ui::draw(c, self);
+    }
+
+    /// Chats of a project for the list, and whether they are shown.
+    pub fn open_project(&self) -> Option<Arc<str>> {
+        match &self.filter {
+            Filter::All => None,
+            Filter::Project(name) => Some(name.clone()),
+            Filter::Chat(id) => Some(self.guild.project_of(*id)),
+        }
+    }
+
+    pub fn is_chat_selected(&self, id: ChatId) -> bool {
+        self.filter == Filter::Chat(id)
+    }
+}

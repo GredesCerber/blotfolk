@@ -20,3 +20,12 @@ guild-office.workspace = true
 jiff.workspace = true
 softbuffer.workspace = true
 winit.workspace = true
+sys-locale.workspace = true
+
+[lib]
+name = "agent_guild"
+path = "src/lib.rs"
+
+[[bin]]
+name = "agent-guild"
+path = "src/main.rs"

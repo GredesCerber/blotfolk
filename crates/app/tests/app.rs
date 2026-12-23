@@ -1,0 +1,250 @@
+//! The whole app without a window: clicks, panels, replay, both worlds.
+
+use agent_guild::app::{App, Input, Key, MIN_SIZE, Mode, Pace, Request};
+use agent_guild::args::Panel;
+use agent_guild::demo::{Demo, LOOP, PICTURE_TIME};
+use guild_core::event::{AgentId, Millis};
+use guild_core::model::Filter;
+use guild_core::stage::ActorId;
+use guild_gfx::Canvas;
+use guild_kit::Lang;
+
+struct Show {
+    app: App,
+    demo: Demo,
+    now: Millis,
+    canvas: Canvas,
+}
+
+impl Show {
+    fn at(second: i64, lang: Lang) -> Self {
+        let mut demo = Demo::new(PICTURE_TIME, lang);
+        let mut app = App::new(Mode::Demo, 0, lang, PICTURE_TIME, 0);
+        app.begin(&demo.past());
+        app.begin(&demo.poll(PICTURE_TIME));
+        let mut show = Self {
+            app,
+            demo,
+            now: PICTURE_TIME,
+            canvas: Canvas::new(MIN_SIZE.0, MIN_SIZE.1),
+        };
+        show.run(second);
+        show
+    }
+
+    fn run(&mut self, seconds: i64) {
+        for _ in 0..seconds * 10 {
+            self.now += 100;
+            let events = self.demo.poll(self.now);
+            self.app.update(self.now, 0.1, &events);
+        }
+        self.draw();
+    }
+
+    fn draw(&mut self) {
+        self.app.render(&mut self.canvas);
+    }
+
+    fn click(&mut self, x: i32, y: i32) -> Option<Request> {
+        let request = self.app.input(Input::Click(x, y));
+        self.draw();
+        request
+    }
+
+    fn key(&mut self, key: Key) -> Option<Request> {
+        let request = self.app.input(Input::Key(key));
+        self.draw();
+        request
+    }
+}
+
+#[test]
+fn both_worlds_show_the_same_state() {
+    let mut show = Show::at(40, Lang::Ru);
+    let office = show.canvas.clone();
+    let before: Vec<_> = show
+        .app
+        .stage
+        .actors
+        .iter()
+        .map(|a| (a.id, a.act))
+        .collect();
+    show.key(Key::World);
+    assert_eq!(show.app.world, 1);
+    let after: Vec<_> = show
+        .app
+        .stage
+        .actors
+        .iter()
+        .map(|a| (a.id, a.act))
+        .collect();
+    assert_eq!(before, after, "switching changes only the picture");
+    assert_ne!(office.pixels(), show.canvas.pixels());
+    show.key(Key::World);
+    assert_eq!(office.pixels(), show.canvas.pixels());
+}
+
+#[test]
+fn a_click_on_an_actor_opens_its_card() {
+    let mut show = Show::at(40, Lang::En);
+    let actor = show
+        .app
+        .stage
+        .actors
+        .iter()
+        .find(|a| matches!(a.id, ActorId::Worker(_)) && a.is_settled())
+        .expect("somebody works")
+        .clone();
+    let (dx, dy) = scene_corner();
+    show.click(dx + actor.x as i32, dy + actor.y as i32 - 8);
+    assert_eq!(show.app.panel, Panel::Card);
+    assert_eq!(show.app.selected, Some(actor.id));
+    show.key(Key::Escape);
+    assert_eq!(show.app.panel, Panel::None);
+}
+
+fn scene_corner() -> (i32, i32) {
+    let area = agent_guild::ui::scene_area(MIN_SIZE.0, MIN_SIZE.1);
+    (
+        area.x + (area.w - guild_core::layout::WIDTH) / 2,
+        area.y + (area.h - guild_core::layout::HEIGHT) / 2,
+    )
+}
+
+#[test]
+fn choosing_a_project_leaves_only_its_people() {
+    let mut show = Show::at(40, Lang::En);
+    let all = show.app.stage.actors.len();
+    show.app.set_filter(Filter::Project("tea-shop".into()));
+    show.draw();
+    let some = show.app.stage.actors.len();
+    assert!(some > 0 && some < all, "{some} of {all}");
+    for a in &show.app.stage.actors {
+        if let ActorId::Worker(id) = a.id {
+            let chat = show.app.guild.agents[&id].intro.chat;
+            assert_eq!(show.app.guild.project_of(chat).as_ref(), "tea-shop");
+        }
+    }
+}
+
+#[test]
+fn a_finished_run_can_be_watched_again() {
+    let mut show = Show::at(60, Lang::En);
+    let agent = AgentId::of("demo-past-3");
+    show.app.play(agent, show.demo.replay(agent));
+    show.draw();
+    let replay = show.app.replay.as_ref().expect("a replay runs");
+    assert!(replay.speed > 1.0, "minutes are shown in seconds");
+    assert_eq!(replay.guild.agents.len(), 1);
+    show.run(20);
+    let middle = show.app.replay.as_ref().unwrap().progress();
+    assert!(middle > 0.1, "{middle}");
+    show.key(Key::Pause);
+    show.run(5);
+    assert_eq!(show.app.replay.as_ref().unwrap().progress(), middle);
+    show.key(Key::Pause);
+    show.run(120);
+    let replay = show.app.replay.as_ref().unwrap();
+    assert!(replay.is_over());
+    assert!(
+        replay.stage.actor(ActorId::Worker(agent)).is_none(),
+        "it went home at the end"
+    );
+    show.key(Key::Escape);
+    assert!(show.app.replay.is_none());
+}
+
+#[test]
+fn jumping_in_a_replay_equals_waiting() {
+    let mut show = Show::at(5, Lang::En);
+    let agent = AgentId::of("demo-past-1");
+    show.app.play(agent, show.demo.replay(agent));
+    let replay = show.app.replay.as_mut().unwrap();
+    let middle = replay.from + (replay.to - replay.from) / 2;
+    replay.jump(middle);
+    let jumped = replay.guild.agents[&agent].tokens;
+    replay.jump(replay.from);
+    assert_eq!(replay.guild.agents[&agent].tokens.headline(), 0);
+    while show.app.replay.as_ref().unwrap().clock < middle as f64 {
+        show.app.update(show.now, 0.001, &[]);
+    }
+    let waited = show.app.replay.as_ref().unwrap().guild.agents[&agent].tokens;
+    assert_eq!(jumped, waited);
+}
+
+#[test]
+fn history_asks_for_a_replay() {
+    let mut show = Show::at(30, Lang::En);
+    show.key(Key::History);
+    assert_eq!(show.app.panel, Panel::History);
+    let ended = show
+        .app
+        .guild
+        .agents
+        .values()
+        .find(|a| !a.is_working())
+        .expect("the day has history")
+        .id;
+    show.app.select(Some(ActorId::Worker(ended)));
+    show.draw();
+    // The only wide button of the card is the replay one: look for it from below.
+    let mut asked = None;
+    for y in (0..MIN_SIZE.1).rev() {
+        for x in [240, 540] {
+            asked = asked.or(show.app.input(Input::Click(x, y)));
+        }
+        if asked.is_some() {
+            break;
+        }
+        show.app.select(Some(ActorId::Worker(ended)));
+        show.draw();
+    }
+    assert_eq!(asked, Some(Request::Replay(ended)));
+}
+
+#[test]
+fn nothing_breaks_in_any_size_language_or_moment() {
+    let mut show = Show::at(1, Lang::Ru);
+    for (step, size) in [(640, 360), (641, 377), (960, 540), (1300, 420)]
+        .into_iter()
+        .cycle()
+        .take(24)
+        .enumerate()
+    {
+        show.canvas = Canvas::new(size.0, size.1);
+        show.key(Key::World);
+        if step % 3 == 0 {
+            show.key(Key::Language);
+        }
+        if step % 4 == 0 {
+            show.key(Key::History);
+        }
+        show.app.input(Input::Move(size.0 / 2 + 5, size.1 / 2));
+        show.app.input(Input::Wheel(-3.0));
+        show.run(LOOP / 20);
+        assert_eq!(show.canvas.get(size.0 - 1, size.1 - 1) >> 24, 255);
+    }
+}
+
+#[test]
+fn an_empty_house_is_quiet() {
+    let mut app = App::new(Mode::Live, 0, Lang::En, PICTURE_TIME, 0);
+    app.update(PICTURE_TIME, 0.1, &[]);
+    assert_eq!(app.pace(), Pace::Quiet);
+    let mut c = Canvas::new(MIN_SIZE.0, MIN_SIZE.1);
+    app.render(&mut c);
+    let busy = Show::at(40, Lang::En);
+    assert_ne!(busy.app.pace(), Pace::Quiet);
+}
+
+#[test]
+fn the_day_begins_at_five() {
+    let hour = 3_600_000;
+    let day = 24 * hour;
+    let app = |now| App::new(Mode::Live, 0, Lang::En, now, 5 * hour);
+    // 01:30 local time belongs to the day before.
+    let night = 100 * day + hour + hour / 2 - 5 * hour;
+    assert_eq!(app(night).since(), 99 * day + 5 * hour - 5 * hour);
+    let noon = 100 * day + 12 * hour - 5 * hour;
+    assert_eq!(app(noon).since(), 100 * day);
+}

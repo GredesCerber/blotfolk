@@ -1,0 +1,196 @@
+//! Numbers, times and the few interface words that are the same in every world.
+
+use guild_core::event::Millis;
+use guild_kit::Lang;
+
+pub struct Labels {
+    pub history: &'static str,
+    pub live: &'static str,
+    pub demo: &'static str,
+    pub replay: &'static str,
+    pub reading: &'static str,
+    pub model: &'static str,
+    pub time: &'static str,
+    pub tokens: &'static str,
+    pub cache: &'static str,
+    pub checks: &'static str,
+    pub project: &'static str,
+    pub chat: &'static str,
+    pub kind: &'static str,
+    pub now: &'static str,
+    pub recent: &'static str,
+    pub unknown: &'static str,
+    pub watch_again: &'static str,
+    pub nothing_today: &'static str,
+    pub team: &'static str,
+    pub idle: &'static str,
+    pub busy: &'static str,
+    pub closed: &'static str,
+    pub no_claude: &'static str,
+    pub untitled: &'static str,
+    pub parent: &'static str,
+    pub phase: &'static str,
+    pub news: &'static str,
+}
+
+static RU: Labels = Labels {
+    history: "История",
+    live: "Сейчас",
+    demo: "Демо",
+    replay: "Повтор",
+    reading: "Читаю записи…",
+    model: "Модель",
+    time: "Время",
+    tokens: "Токены",
+    cache: "Из кэша",
+    checks: "Проверки",
+    project: "Проект",
+    chat: "Чат",
+    kind: "Тип",
+    now: "Сейчас",
+    recent: "Последние действия",
+    unknown: "неизвестно",
+    watch_again: "▶ Посмотреть повтор",
+    nothing_today: "Сегодня запусков ещё не было",
+    team: "Помощники",
+    idle: "отдыхает",
+    busy: "работает",
+    closed: "закрыт",
+    no_claude: "Папка с записями Claude Code не найдена. Попробуйте --demo",
+    untitled: "Без названия",
+    parent: "Позвал",
+    phase: "Этап",
+    news: "Новости",
+};
+
+static EN: Labels = Labels {
+    history: "History",
+    live: "Live",
+    demo: "Demo",
+    replay: "Replay",
+    reading: "Reading transcripts…",
+    model: "Model",
+    time: "Time",
+    tokens: "Tokens",
+    cache: "From cache",
+    checks: "Checks",
+    project: "Project",
+    chat: "Chat",
+    kind: "Type",
+    now: "Now",
+    recent: "Recent actions",
+    unknown: "unknown",
+    watch_again: "▶ Watch the replay",
+    nothing_today: "No runs today yet",
+    team: "Helpers",
+    idle: "resting",
+    busy: "working",
+    closed: "closed",
+    no_claude: "No Claude Code transcripts found. Try --demo",
+    untitled: "Untitled",
+    parent: "Called by",
+    phase: "Phase",
+    news: "News",
+};
+
+pub fn labels(lang: Lang) -> &'static Labels {
+    match lang {
+        Lang::Ru => &RU,
+        Lang::En => &EN,
+    }
+}
+
+/// `0:07`, `12:07`, `1:24:07`.
+pub fn clock(ms: Millis) -> String {
+    let s = ms.max(0) / 1000;
+    let (h, m, s) = (s / 3600, s / 60 % 60, s % 60);
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m}:{s:02}")
+    }
+}
+
+/// Hours and minutes of a moment, `offset` being the local time zone.
+pub fn hour(at: Millis, offset: Millis) -> String {
+    let minutes = (at + offset).div_euclid(60_000).rem_euclid(24 * 60);
+    format!("{:02}:{:02}", minutes / 60, minutes % 60)
+}
+
+/// `950`, `12K`, `1.2M` (`1,2M` in Russian).
+pub fn short(n: u64, lang: Lang) -> String {
+    let with_tenths = |value: f64, unit: &str| {
+        let text = format!("{value:.1}{unit}");
+        match lang {
+            Lang::Ru => text.replace('.', ","),
+            Lang::En => text,
+        }
+    };
+    match n {
+        0..1_000 => n.to_string(),
+        1_000..10_000 => with_tenths((n / 100) as f64 / 10.0, "K"),
+        10_000..1_000_000 => format!("{}K", n / 1000),
+        1_000_000..100_000_000 => with_tenths((n / 100_000) as f64 / 10.0, "M"),
+        _ => format!("{}M", n / 1_000_000),
+    }
+}
+
+/// Words put into lines not wider than `max` pixels, at most `lines` of them.
+pub fn wrap(text: &str, max: i32, lines: usize) -> Vec<String> {
+    use guild_gfx::font;
+    let mut out: Vec<String> = Vec::new();
+    let mut words = text.split_whitespace().peekable();
+    while let Some(first) = words.next() {
+        let mut line = first.to_string();
+        while let Some(next) = words.peek() {
+            let longer = format!("{line} {next}");
+            if font::width(&longer) > max {
+                break;
+            }
+            line = longer;
+            words.next();
+        }
+        if out.len() + 1 == lines && words.peek().is_some() {
+            let rest: Vec<&str> = words.collect();
+            line = format!("{line} {}", rest.join(" "));
+            out.push(font::fit(&line, max));
+            return out;
+        }
+        out.push(font::fit(&line, max));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn times() {
+        assert_eq!(clock(7_400), "0:07");
+        assert_eq!(clock(727_000), "12:07");
+        assert_eq!(clock(5_047_000), "1:24:07");
+        assert_eq!(clock(-5), "0:00");
+        assert_eq!(hour(0, 5 * 3_600_000), "05:00");
+        assert_eq!(hour(-60_000, 0), "23:59");
+    }
+
+    #[test]
+    fn numbers() {
+        assert_eq!(short(950, Lang::En), "950");
+        assert_eq!(short(1_250, Lang::En), "1.2K");
+        assert_eq!(short(12_900, Lang::En), "12K");
+        assert_eq!(short(1_290_000, Lang::Ru), "1,2M");
+        assert_eq!(short(340_000_000, Lang::Ru), "340M");
+    }
+
+    #[test]
+    fn wrapping_keeps_the_width_and_the_count() {
+        let text = "Проверить перенос данных и заново собрать все отчёты за прошлый год";
+        let lines = wrap(text, 90, 2);
+        assert_eq!(lines.len(), 2);
+        assert!(lines.iter().all(|l| guild_gfx::font::width(l) <= 90));
+        assert!(lines[1].ends_with('…'));
+        assert!(wrap("", 90, 2).is_empty());
+    }
+}
