@@ -71,7 +71,7 @@ replay (a past run)  ─┘          (state)  (actors)   └─ dnd   ──┘
 | CPU, two agents at work, several chats | 4.6 % of one core |
 | CPU, minimised | under 0.5 % of one core |
 | Reading today's 223 runs (about 800 MB) | 2-3 s in the background |
-| Tests | 170, `check.ps1` 12-40 s |
+| Tests | 170, `check.ps1` 12-40 s; the full `scripts/ci.sh` passed on Linux (WSL) for commit 791e101 |
 | Replay of 25 real finished runs | all end with the same tokens and outcome as the live reading |
 
 ## Decisions
@@ -86,7 +86,7 @@ replay (a past run)  ─┘          (state)  (actors)   └─ dnd   ──┘
 - Plan: advisor, before the work. Code: two independent reviews (core, drawing, window; transcript reader), all important findings fixed with tests. Pictures: one look with the eyes of a first-time user; fixed except for the points in "Next steps".
 
 ## Next steps
-1. The owner's answers (below), then the plan of the first real version.
+1. The owner's answers (below), then the plan of the first real version. Trial build and pictures: the project's work folder, `proba/`.
 2. A real test by hand: a whole working day in the background, keyboard layout switching, second monitor with another scale, sleep and wake.
 3. Remember the last world, language and window place (needs one small settings file: today the app writes nothing).
 4. A covered window still draws at full rate: winit does not report it on Windows.
@@ -94,6 +94,6 @@ replay (a past run)  ─┘          (state)  (actors)   └─ dnd   ──┘
 6. Ideas not promised: tray icon, always on top, sound of a victory, notifications when a chat waits, Codex agents, a third world.
 
 ## Open questions for the owner
-1. The name (`agent-guild` is a working one).
-2. Where it lives: its own public repository linked from the playbook, or a folder of the playbook.
-3. May the app keep one small file of its own (levels that do not fall when Claude Code deletes old transcripts, last world, window place)?
+1. The name: keep `agent-guild` / «Гильдия агентов» (suggested), or for example «Подмастерья», «Домовята». «Клодики» echoes the trademark, so only as a friendly nickname.
+2. Where it lives: its own public repository linked from the playbook (suggested), or a folder of the playbook.
+3. May the app keep one small file of its own in `%APPDATA%` (suggested: yes; levels that do not fall when Claude Code deletes old transcripts, last world, window place)?
