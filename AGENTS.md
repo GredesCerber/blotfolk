@@ -17,23 +17,34 @@ Current goal, plan, decisions and next steps: [docs/STATUS.md](docs/STATUS.md). 
   model, times and token counts.
 - **No real data in the repository:** no transcripts, project names, user names or local
   paths in tests, fixtures, screenshots or examples. Everything there is made up.
-- **The logic does not know the world on screen.** `event`, `source`, `model` and `sim`
-  must not import `theme` or mention an office or a tavern. Themes get the same state.
+- **The logic does not know the world on screen.** `guild-core` and `guild-claude` must not
+  mention an office or a tavern. Both worlds get the same state and the same geometry.
 - Art is our own, made in code. Do not copy the Claude character or its proportions.
 
 ## Layout
 
+A Cargo workspace; an arrow means "uses".
+
+```
+app (window, panels, demo, replay) -> claude, office, dnd
+office, dnd (the two worlds)       -> kit -> core, gfx
+claude (transcripts -> events)     -> core
+```
+
 | Path | What |
 | --- | --- |
-| `src/event.rs` | The one set of events every source produces |
-| `src/source/` | Where events come from: `claude` (transcripts on disk), `demo` (made-up), `replay` (a finished run) |
-| `src/model.rs` | Event-sourced state: chats, agents, counters, experience. No drawing, no clock of its own |
-| `src/sim.rs` | Actors on a stage: who walks where and in which pose. Knows abstract places only |
-| `src/gfx/` | Software canvas, sprites, pixel font, PNG and GIF output |
-| `src/theme/` | The two worlds: layout, background, props, words |
-| `src/ui/` | Panels: counters, filter, card, history, replay bar |
-| `src/app.rs` | State + input + one `render`; works without a window |
-| `src/host.rs`, `src/main.rs` | The window (winit + softbuffer), frame pacing, command line |
+| `crates/core/src/event.rs` | The one set of events every source produces |
+| `crates/core/src/model.rs` | State built from events: chats, agents, counters, experience |
+| `crates/core/src/layout.rs` | Geometry shared by both worlds: floors, stairs, numbered spots |
+| `crates/core/src/stage.rs` | Actors: who walks where and why. No drawing, no clock |
+| `crates/claude/` | Incremental reader of `~/.claude`; the only place that knows the transcript format |
+| `crates/gfx/` | Canvas, own pixel font (`src/font/glyphs.txt`), PNG and GIF output |
+| `crates/kit/` | The creatures and their poses, bubbles, scene order, the `World` trait, preview stages |
+| `crates/office/`, `crates/dnd/` | The worlds: rooms, outfits, monster, words, panel colours |
+| `crates/app/src/app.rs`, `ui/` | State of the window, input, panels; works without a window |
+| `crates/app/src/host.rs` | The window (winit + softbuffer), frame pacing |
+| `crates/app/src/demo.rs` | The made-up story of `--demo` |
+| `docs/STYLE.md` | Style guide for all drawings |
 
 ## Build and test
 
@@ -48,6 +59,10 @@ cargo run --release -- --demo --world dnd --shot out.png   # draw to a file, no 
   `link` shadows the MSVC linker.
 - Full CI: `scripts/ci.sh` (adds `cargo deny check`).
 - Pictures for the README come only from `--demo` with `--shot` / `--gif`.
+
+- Looking at a world while drawing it: `cargo run -p guild-office --example look_office -- <folder>`
+  (same for `dnd`); the floor plan: `cargo run -p guild-kit --example plan -- <file.png>`.
+- Never judge drawings by the code: render, enlarge and look at the picture.
 
 ## Conventions
 

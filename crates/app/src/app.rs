@@ -201,8 +201,9 @@ pub struct App {
     base: Option<(usize, Canvas)>,
     hits: Vec<Hit>,
     scene: Rect,
-    /// The last picture, and the old world's picture while it is being wiped away.
-    last: Option<Canvas>,
+    /// Size of the last picture.
+    size: (i32, i32),
+    /// The old world's picture and the time since it began to go.
     wipe: Option<(Canvas, f32)>,
 }
 
@@ -233,7 +234,7 @@ impl App {
             base: None,
             hits: Vec::new(),
             scene: Rect::default(),
-            last: None,
+            size: MIN_SIZE,
             wipe: None,
         }
     }
@@ -383,8 +384,11 @@ impl App {
             Command::Nothing => {}
             Command::World(n) => {
                 if self.world != n.min(1) {
+                    self.wipe = None;
+                    let mut old = Canvas::new(self.size.0, self.size.1);
+                    self.render(&mut old);
+                    self.wipe = Some((old, 0.0));
                     self.world = n.min(1);
-                    self.wipe = self.last.take().map(|old| (old, 0.0));
                 }
             }
             Command::Language => {
@@ -522,7 +526,7 @@ impl App {
             self.base = Some((self.world, base));
         }
         if let Some((_, base)) = &self.base {
-            c.blit(base, 0, 0);
+            c.blit_opaque(base, 0, 0);
         }
 
         let hits = std::mem::take(&mut self.hits);
@@ -542,13 +546,11 @@ impl App {
         });
         self.painters[self.world] = Some(painter);
         self.hits = ui::draw(c, self);
-        let same_size = |o: &Canvas| (o.width(), o.height()) == (c.width(), c.height());
-        match &self.wipe {
-            Some((old, age)) if same_size(old) => wipe(c, old, age / WIPE),
-            _ => match &mut self.last {
-                Some(last) => last.clone_from(c),
-                None => self.last = Some(c.clone()),
-            },
+        self.size = (c.width(), c.height());
+        if let Some((old, age)) = &self.wipe
+            && self.size == (old.width(), old.height())
+        {
+            wipe(c, old, age / WIPE);
         }
     }
 

@@ -330,6 +330,18 @@ impl Canvas {
         self.blit_part(src, Rect::new(0, 0, src.w, src.h), x, y, false);
     }
 
+    /// Draws a canvas without transparent pixels: whole rows are copied.
+    pub fn blit_opaque(&mut self, src: &Canvas, x: i32, y: i32) {
+        let (x, y) = (x + self.origin.0, y + self.origin.1);
+        let seen = Rect::new(x, y, src.w, src.h).intersect(&self.clip);
+        for py in seen.y..seen.bottom() {
+            let from = (seen.x - x) as usize;
+            let to = (py * self.w + seen.x) as usize;
+            let len = seen.w as usize;
+            self.px[to..to + len].copy_from_slice(&src.row(py - y)[from..from + len]);
+        }
+    }
+
     /// Draws a part of another canvas, mirrored left to right when `flip` is set.
     pub fn blit_part(&mut self, src: &Canvas, part: Rect, x: i32, y: i32, flip: bool) {
         let part = part.intersect(&Rect::new(0, 0, src.w, src.h));
@@ -448,6 +460,20 @@ mod tests {
         c.set(0, 0, rgb(0));
         c.set(0, 0, alpha(rgb(0xFFFFFF), 128));
         assert_eq!(c.get(0, 0), rgb(0x808080));
+    }
+
+    #[test]
+    fn opaque_blit_equals_the_careful_one() {
+        let mut s = Canvas::new(5, 4);
+        s.clear(RED);
+        s.set(2, 1, BLUE);
+        for (x, y) in [(0, 0), (-2, 1), (6, -1), (3, 5)] {
+            let (mut a, mut b) = (Canvas::new(8, 7), Canvas::new(8, 7));
+            let area = Rect::new(1, 1, 6, 5);
+            a.within(area, |c| c.blit(&s, x, y));
+            b.within(area, |c| c.blit_opaque(&s, x, y));
+            assert_eq!(a.pixels(), b.pixels(), "at {x} {y}");
+        }
     }
 
     #[test]

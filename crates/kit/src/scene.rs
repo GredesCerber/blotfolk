@@ -30,6 +30,7 @@ pub struct Marks {
 impl Painter {
     pub fn new(world: &'static dyn World) -> Self {
         let mut back = Canvas::new(WIDTH, HEIGHT);
+        back.clear(world.ink().back);
         world.paint_back(&mut back);
         let mut front = Canvas::new(WIDTH, HEIGHT);
         world.paint_front(&mut front);
@@ -55,7 +56,7 @@ impl Painter {
     ) {
         let time = stage.time;
         let world = self.world;
-        c.blit(&self.back, 0, 0);
+        c.blit_opaque(&self.back, 0, 0);
         world.paint_live(c, stage, time);
         if let Some(m) = &stage.monster {
             world.paint_monster(c, m, MONSTER_X, FLOORS[0], time);
