@@ -61,16 +61,18 @@ replay (a past run)  ─┘          (state)  (actors)   └─ dnd   ──┘
 | CPU while animating | still layers are cached, only changed rows are enlarged and sent, the frame rate falls when nobody moves |
 | winit 0.30 is known to freeze on Windows when the keyboard layout changes (winit issues 4584, 4857; fixed in the 0.31 betas) | messages sent by a script did not freeze it; needs a real test by hand; move to 0.31 when it is stable |
 
-### Measured on 2026-12-24 (release build, laptop with a 2880x1620 screen, window 1920x1080)
+### Measured on 2026-12-24 (release build, screen 2880x1620, window 1920x1080)
 | What | Value |
 | --- | --- |
-| exe | 2.7 MB, one file |
-| Window appears | about 0.25 s after the start, keyboard focus stays where it was |
-| Memory | 26-32 MB working set |
-| CPU, empty house | 1.7 % of one core |
-| CPU, five agents at work | 6 % of one core |
+| exe | 2.8 MB, one file |
+| Window appears | 0.23 s after the start, the keyboard focus stays where it was |
+| Memory | 25-31 MB working set |
+| CPU, empty house | 0.5 % of one core |
+| CPU, two agents at work, several chats | 4.6 % of one core |
 | CPU, minimised | under 0.5 % of one core |
-| Reading today's 217 runs (775 MB) | 2-3 s in the background |
+| Reading today's 223 runs (about 800 MB) | 2-3 s in the background |
+| Tests | 170, `check.ps1` 12-40 s |
+| Replay of 25 real finished runs | all end with the same tokens and outcome as the live reading |
 
 ## Decisions
 - 2026-12-24 - winit + softbuffer + own canvas - see "Stack and why"; checked with the advisor.
@@ -88,7 +90,8 @@ replay (a past run)  ─┘          (state)  (actors)   └─ dnd   ──┘
 2. A real test by hand: a whole working day in the background, keyboard layout switching, second monitor with another scale, sleep and wake.
 3. Remember the last world, language and window place (needs one small settings file: today the app writes nothing).
 4. A covered window still draws at full rate: winit does not report it on Windows.
-5. Ideas not promised: tray icon, always on top, sound of a victory, notifications when a chat waits, Codex agents, a third world.
+5. Known small things: a crashed Claude process leaves its chat "busy" until the file is gone; a Workflow agent stopped in the middle of a command stays "working" while its chat is active; four real lines in 20 days with a broken emoji are skipped.
+6. Ideas not promised: tray icon, always on top, sound of a victory, notifications when a chat waits, Codex agents, a third world.
 
 ## Open questions for the owner
 1. The name (`agent-guild` is a working one).
