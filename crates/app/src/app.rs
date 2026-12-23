@@ -265,7 +265,11 @@ impl App {
 
     /// Moves time by `dt` seconds of stage time and takes new events.
     pub fn update(&mut self, now: Millis, dt: f32, events: &[Event]) {
+        let day = self.since();
         self.now = now;
+        if self.since() != day {
+            self.guild.forget(day);
+        }
         for e in events {
             self.guild.apply(e);
         }

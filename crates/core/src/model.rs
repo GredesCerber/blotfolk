@@ -328,16 +328,29 @@ impl Guild {
         Skill::from_runs(self.veterans[role.index()] + live)
     }
 
+    /// Lets go of runs that ended before `since`; their work still counts as experience.
+    pub fn forget(&mut self, since: Millis) {
+        let veterans = &mut self.veterans;
+        self.agents.retain(|_, a| match a.ended {
+            Some((end, outcome)) if end < since => {
+                veterans[a.intro.role.index()] += u32::from(outcome.is_good());
+                false
+            }
+            _ => true,
+        });
+    }
+
     /// Projects with something to show since `since`, busiest first.
     pub fn projects(&self, since: Millis) -> Vec<ProjectRow> {
+        let mut teams: BTreeMap<ChatId, (u32, u32)> = BTreeMap::new();
+        for a in self.agents.values() {
+            let (working, total) = teams.entry(a.intro.chat).or_default();
+            *working += u32::from(a.is_working());
+            *total += u32::from(a.ended.is_none_or(|(end, _)| end >= since));
+        }
         let mut rows: BTreeMap<Arc<str>, ProjectRow> = BTreeMap::new();
         for c in self.chats.values() {
-            let mut working = 0;
-            let mut total = 0;
-            for a in self.agents.values().filter(|a| a.intro.chat == c.id) {
-                working += u32::from(a.is_working());
-                total += u32::from(a.ended.is_none_or(|(end, _)| end >= since));
-            }
+            let (working, total) = teams.get(&c.id).copied().unwrap_or_default();
             if c.state == ChatState::Closed && total == 0 {
                 continue;
             }
@@ -532,6 +545,27 @@ mod tests {
             },
         )]);
         assert!(g.agents.is_empty());
+    }
+
+    #[test]
+    fn forgotten_runs_keep_their_experience() {
+        let mut ev = two_chats();
+        ev.push((
+            300,
+            EventKind::Ended {
+                agent: A,
+                outcome: Outcome::Done,
+            },
+        ));
+        let mut g = feed(ev);
+        let before = g.skill(Role::Scout);
+        assert_eq!(before.runs, 1);
+        g.forget(300);
+        assert!(g.agents.contains_key(&A), "ended exactly at the border");
+        g.forget(301);
+        assert!(!g.agents.contains_key(&A));
+        assert!(g.agents.contains_key(&B), "still works");
+        assert_eq!(g.skill(Role::Scout), before);
     }
 
     #[test]
