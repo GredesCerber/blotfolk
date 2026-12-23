@@ -79,7 +79,7 @@ replay (a past run)  ─┘          (state)  (actors)   └─ dnd   ──┘
 - 2026-12-24 - one geometry for both worlds - half the bugs, and switching keeps everybody in place.
 - 2026-12-24 - projects are a filter and banner colours, not separate rooms - rooms are places of actions.
 - 2026-12-24 - the app writes no files: experience comes from the runs on disk, the last world and language are not remembered. Claude Code deletes old transcripts, so levels can fall.
-- 2026-12-24 - a day begins at 05:00 local time - work after midnight belongs to the evening before.
+- 2026-12-24 - "the day" is the last 24 hours - the work of the night is there in the morning.
 - 2026-12-24 - walkers pass behind desks and people - nobody covers a face or a bubble.
 
 ## Reviews

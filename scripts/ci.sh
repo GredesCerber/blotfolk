@@ -28,6 +28,11 @@ for target in x86_64-pc-windows-msvc x86_64-unknown-linux-gnu; do
   fi
 done
 
+if git grep -nE 'std::net|TcpStream|UdpSocket' -- 'crates/*.rs'; then
+  echo "network code in the sources" >&2
+  exit 1
+fi
+
 echo "== cargo-deny (licences, sources, RustSec advisories)"
 cargo deny --locked check
 

@@ -41,7 +41,7 @@ pub static RU: Words = Words {
     tokens: "Мана",
     level: "Ур.",
     tasks: "Квесты",
-    history: "Летопись",
+    history: "Летопись последних суток",
     asking: "Капитан ждёт вашего слова",
     quiet: "В таверне тихо: герои отдыхают",
 };
@@ -84,7 +84,7 @@ pub static EN: Words = Words {
     tokens: "Mana",
     level: "Lv",
     tasks: "Quests",
-    history: "Chronicle",
+    history: "Chronicle of the last 24 hours",
     asking: "The captain awaits your word",
     quiet: "The tavern is quiet: heroes at rest",
 };

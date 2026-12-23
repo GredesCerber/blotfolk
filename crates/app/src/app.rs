@@ -18,11 +18,13 @@ use crate::ui::{self, Command, Hit};
 pub const MIN_SIZE: (i32, i32) = (640, 360);
 
 const HOUR: Millis = 3_600_000;
-/// A "day" begins at five in the morning: work after midnight belongs to yesterday.
-const DAY_START: Millis = 5 * HOUR;
-/// How long the demo remembers its runs, and how often it looks for old ones.
+/// "The day" is always the last 24 hours: the work of the night is there in the morning.
+const DAY: Millis = 24 * HOUR;
+/// Runs older than this are let go of.
+const MEMORY: Millis = 36 * HOUR;
 const DEMO_MEMORY: Millis = 9 * HOUR;
-const DEMO_TIDY: Millis = HOUR / 4;
+/// How often old runs are looked for.
+const TIDY: Millis = HOUR / 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -262,10 +264,9 @@ impl App {
         self.worlds
     }
 
-    /// Beginning of the current day.
+    /// Beginning of the time that counters and lists cover.
     pub fn since(&self) -> Millis {
-        let local = self.now + self.offset - DAY_START;
-        local - local.rem_euclid(24 * HOUR) + DAY_START - self.offset
+        self.now - DAY
     }
 
     /// State and stage on screen: the replay's or the live ones.
@@ -291,15 +292,15 @@ impl App {
 
     /// Moves time by `dt` seconds of stage time and takes new events.
     pub fn update(&mut self, now: Millis, dt: f32, events: &[Event]) {
-        let day = self.since();
         let before = self.now;
         self.now = now;
-        if self.since() != day {
-            self.guild.forget(day);
-        }
-        if self.mode == Mode::Demo && now / DEMO_TIDY != before / DEMO_TIDY {
-            // The demo starts hundreds of agents an hour.
-            self.guild.forget(now - DEMO_MEMORY);
+        // The demo starts hundreds of agents an hour.
+        let memory = match self.mode {
+            Mode::Live => MEMORY,
+            Mode::Demo => DEMO_MEMORY,
+        };
+        if now / TIDY != before / TIDY {
+            self.guild.forget(now - memory);
         }
         for e in events {
             self.guild.apply(e);

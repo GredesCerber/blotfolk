@@ -41,7 +41,7 @@ pub static RU: Words = Words {
     tokens: "Токены",
     level: "Грейд",
     tasks: "Задачи",
-    history: "Сегодня в офисе",
+    history: "Последние сутки в офисе",
     asking: "Нужны вы!",
     quiet: "В офисе тихо. Трудится только кофемашина.",
 };
@@ -77,7 +77,7 @@ pub static EN: Words = Words {
     tokens: "Tokens",
     level: "Grade",
     tasks: "Tasks",
-    history: "Today at the office",
+    history: "The last 24 hours",
     asking: "You are needed!",
     quiet: "All quiet. Only the coffee machine is at work.",
 };

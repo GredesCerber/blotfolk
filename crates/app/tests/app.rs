@@ -351,13 +351,14 @@ fn an_empty_house_is_quiet() {
 }
 
 #[test]
-fn the_day_begins_at_five() {
+fn the_work_of_the_night_is_there_in_the_morning() {
+    let mut show = Show::at(60, Lang::En);
+    show.app.mode = Mode::Live;
     let hour = 3_600_000;
-    let day = 24 * hour;
-    let app = |now| App::new(Mode::Live, 0, Lang::En, now, 5 * hour);
-    // 01:30 local time belongs to the day before.
-    let night = 100 * day + hour + hour / 2 - 5 * hour;
-    assert_eq!(app(night).since(), 99 * day + 5 * hour - 5 * hour);
-    let noon = 100 * day + 12 * hour - 5 * hour;
-    assert_eq!(app(noon).since(), 100 * day);
+    let count = |app: &App| app.guild.visible(&Filter::All, app.since()).count();
+    let runs = count(&show.app);
+    show.app.update(show.now + 12 * hour, 0.1, &[]);
+    assert_eq!(count(&show.app), runs);
+    show.app.update(show.now + 25 * hour, 0.1, &[]);
+    assert!(count(&show.app) < runs);
 }
