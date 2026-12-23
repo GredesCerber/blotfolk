@@ -52,6 +52,18 @@ pub fn draw(ui: &mut Ui, app: &App, r: Rect) {
         app.panel == Panel::History,
         Command::History,
     );
+    let board = match app.lang {
+        Lang::Ru => "Доска",
+        Lang::En => "Board",
+    };
+    let w = font::width(board) + 12;
+    right -= w + 3;
+    ui.button(
+        Rect::new(right, y, w, 16),
+        board,
+        app.panel == Panel::Board,
+        Command::Board,
+    );
     right -= 6;
 
     let (guild, _) = app.view();

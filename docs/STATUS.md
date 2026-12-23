@@ -95,12 +95,18 @@ The house stops being an aquarium: what needs the person is visible, one click a
 - The unmodified `claude` of the person is started; no SDK, no own login.
 - Links are opened only if they are `https://` or one of the two `claude://` forms built by the app. Files are shown in Explorer, never run.
 
-### Steps
-1. **A chat waits, a click opens it.** List "Waiting for you" on top of the left column, the raised hand in the scene, a button on the card.
-2. **Read the result** of a finished agent: its last message on a sheet, with its pull requests, links and files as buttons. The text is read from the transcript on the click and dropped when the sheet closes.
-3. **Task board** (key B, or a click on the board on the wall): To do, In work, Waiting for me, Done. The last three columns are the chats themselves; "To do" are the person's own notes in one small file.
-4. **Hand out a task:** project, role, text; "Open in Claude" (new chat, text filled in) or "Start in the background". Stop and continue on the card.
-5. Later: a party that leaves for a quest and comes back with loot, results of main chats, notifications.
+### Done tonight
+1. **A chat waits, a click opens it.** List "Waiting for you", the raised hand in the scene, a button on the card, key W. Tested for real: a click in the window opened the chat that asked for a permission.
+2. **Read the result** of an agent or a chat on a sheet; pull requests, links and files are buttons.
+3. **New task:** project, agent type, text; Claude's own window opens with everything filled in. Tested: the page of a new chat opens, also with 3,000 Russian letters. That the text is filled in is from the documentation, not seen.
+4. **Board** (key B, a click on the board on the wall): waiting for you, in work, answered in 24 hours. It fills itself; "answered" is not "done", only the person knows that.
+
+### Not done, on purpose
+| What | Why | What is known |
+| --- | --- | --- |
+| Tasks started, stopped and continued from the house | the first permission request is answered in a terminal, a continued task gets a new id, and it is a research preview: a half button | the probe above works; "continue" today is "open this chat" |
+| Column "To do" with own notes | needs a file of the app: question 3 for the owner | the text field is there |
+| A party that leaves for a quest and returns with loot | needs tasks started from the house | the same events, a new act in `stage.rs` |
 
 ## Decisions
 - 2026-12-24 - winit + softbuffer + own canvas - see "Stack and why"; checked with the advisor.
@@ -122,6 +128,6 @@ The house stops being an aquarium: what needs the person is visible, one click a
 6. Ideas not promised: tray icon, always on top, sound of a victory, notifications when a chat waits, Codex agents, a third world.
 
 ## Open questions for the owner
-1. The name: keep `agent-guild` / «Гильдия агентов» (suggested), or for example «Подмастерья», «Домовята». «Клодики» echoes the trademark, so only as a friendly nickname.
+1. The name. **`Agent Guild` is taken by a direct rival** (npm, VS Code, App Store, Steam; see `research.md`), so it must change before anything is published. Suggested: «Кляксики» / `klyaksiki`: the creatures are ink drops, it rhymes with «клодики», free on GitHub, crates.io and npm on 2026-12-24. For English also `blotlings`.
 2. Where it lives: its own public repository linked from the playbook (suggested), or a folder of the playbook.
 3. May the app keep one small file of its own in `%APPDATA%` (suggested: yes; levels that do not fall when Claude Code deletes old transcripts, last world, window place)?

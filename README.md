@@ -12,6 +12,16 @@ button: an **office** and a **D&D guild hall**.
 Written in Rust. One exe, no installation, no browser inside, no network. This is an early
 prototype: it works, and it will change.
 
+## Work from it
+
+- **Waiting for you.** Chats that need an answer or a permission are on top of the list and wave a
+  hand in the house. One click opens exactly that chat in the Claude desktop app.
+- **Read the result** of a finished agent on a sheet, with its pull requests, links and files as
+  buttons.
+- **Board:** waiting for you, in work, answered. It fills itself from your chats.
+- **New task:** choose the project and who should do it, write the text; Claude opens with
+  everything filled in.
+
 ## What you see
 
 - **Who is working and on what.** The bubble over a head is the real current action: reads,
@@ -41,18 +51,23 @@ agent-guild --world dnd     start in the guild hall
 agent-guild --help          everything else, also pictures and GIFs without a window
 ```
 
-Keys: `Tab` switches the world, `H` history, `L` language (Russian / English), `Esc` closes,
+Keys: `W` goes to the chat that waits for you, `B` board, `N` new task, `Tab` switches the world, `H` history, `L` language (Russian / English), `Esc` closes,
 `Space` pauses a replay, `F1` explains the signs, `F11` fills the screen.
 
-## Privacy
+## Privacy and safety
 
-- The app **only reads**: `~/.claude/projects` (transcripts) and `~/.claude/sessions` (which
-  chats are open). It never changes Claude's settings and writes no files, except the pictures
-  you ask for with `--shot` and `--gif`.
+- **It watches by reading.** `~/.claude/projects` (transcripts) and `~/.claude/sessions` (which
+  chats are open). It never changes them, Claude's settings or hooks, and writes no files of its
+  own, except the pictures you ask for with `--shot` and `--gif`.
+- **What it shows by itself:** names of projects and chats, roles, short task names, kinds of
+  actions, models, times and token counts. Texts of prompts, commands and files are never shown.
+- **One text on request:** `Read the result` takes the last message of that agent or chat from the
+  transcript, shows it, and drops it when the sheet closes. It is never put into pictures.
+- **It acts only on your click:** opens a chat in the Claude app, a page in the browser, a file in
+  Explorer (shown, never run), or a new chat with your text filled in. Nothing is sent until you
+  press Enter in Claude, and permission requests are answered there, never here.
 - **No network at all**: there is no network code in it or in its dependencies, and
-  `scripts/ci.sh` checks that.
-- Texts of prompts, replies, commands and files are never shown and never kept: only names of
-  projects and chats, roles, short task names, kinds of actions, models, times and token counts.
+  `scripts/ci.sh` checks that. What you open is loaded by Claude and your browser.
 
 ## Build
 
@@ -71,6 +86,9 @@ Made for Windows 11 and tried on one laptop so far. The layout of the code is in
 - The transcript format is internal to Claude Code and can change with any version. The app
   then shows "unknown" where it does not understand something.
 - Transcripts are written in portions, so an action appears up to a few seconds late.
+- Opening an existing chat uses an address of the Claude desktop app that is not documented for
+  users (checked with version 19.56994 on Windows). If it stops working, the chat has to be found
+  by hand.
 - This is an independent project. It is not made, endorsed or supported by Anthropic.
   "Claude" is a trademark of Anthropic; the creatures here are our own.
 

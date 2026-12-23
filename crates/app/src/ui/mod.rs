@@ -1,6 +1,7 @@
 //! Panels around and over the scene. They are drawn from the state every time and tell
 //! which places can be clicked; there are no widgets with a life of their own.
 
+mod board;
 mod card;
 mod help;
 mod history;
@@ -8,7 +9,10 @@ mod reading;
 mod replay;
 mod roster;
 mod side;
+mod task;
 mod top;
+
+use std::sync::Arc;
 
 use guild_claude::Who;
 use guild_core::event::{AgentId, ChatId};
@@ -28,6 +32,8 @@ pub const BOTTOM_HEIGHT: i32 = PANELS.2;
 /// Width of the text on the reading sheet.
 pub const READING_WIDTH: i32 = 380;
 
+pub use task::{FIELD_LINE, FIELD_WIDTH, first_line};
+
 /// What a click does.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
@@ -36,6 +42,14 @@ pub enum Command {
     World(usize),
     Language,
     Help,
+    Board,
+    NewTask,
+    /// The project and the agent type of the new task.
+    Project(Arc<str>),
+    Kind(Option<Arc<str>>),
+    /// A click into the text field with this area.
+    Field(Rect),
+    SendTask,
     History,
     Filter(Filter),
     Select(ActorId),
@@ -192,6 +206,8 @@ pub fn draw(c: &mut Canvas, app: &App) -> Drawn {
     }
     match app.panel {
         Panel::None | Panel::Result => {}
+        Panel::Board => board::draw(&mut ui, app, scene),
+        Panel::Task => task::draw(&mut ui, app, scene),
         Panel::Help => help::draw(&mut ui, app, scene),
         Panel::History => history::draw(&mut ui, app, scene),
         Panel::Card => card::draw(&mut ui, app, scene),

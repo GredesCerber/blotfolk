@@ -24,7 +24,11 @@ pub fn draw(args: &Args, lang: Lang) -> io::Result<()> {
     } else {
         live(args, lang)?
     };
-    open(&mut show.app, &args.open);
+    // Pictures never hold texts of real chats: these two panels are for the demo.
+    let private = matches!(args.open, Panel::Result | Panel::Task);
+    if args.demo || !private {
+        open(&mut show.app, &args.open);
+    }
     let mut canvas = Canvas::new(args.size.0, args.size.1);
     if let Some(path) = &args.shot {
         show.app.render(&mut canvas);
@@ -128,7 +132,10 @@ fn open(app: &mut App, panel: &Panel) {
                 app.show_demo_result(id);
             }
         }
-        Panel::History | Panel::Help => app.panel = panel.clone(),
+        Panel::Task => {
+            app.fill_demo_task();
+        }
+        Panel::History | Panel::Help | Panel::Board => app.panel = panel.clone(),
         Panel::Card => {
             // Somebody with a long log makes the best card.
             let best = app

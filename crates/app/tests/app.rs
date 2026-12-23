@@ -1,6 +1,6 @@
 //! The whole app without a window: clicks, panels, replay, both worlds.
 
-use agent_guild::app::{App, Input, Key, MIN_SIZE, Mode, Pace, Request};
+use agent_guild::app::{App, Edit, Input, Key, MIN_SIZE, Mode, Pace, Request};
 use agent_guild::args::Panel;
 use agent_guild::demo::{Demo, LOOP, PICTURE_TIME};
 use agent_guild::feed::Order;
@@ -375,6 +375,81 @@ fn a_result_is_read_and_its_links_are_opened() {
     assert!(show.app.reading.is_none(), "the text is dropped");
     show.app.read(who, Some(Report::new("late", "")));
     assert!(show.app.reading.is_none(), "a late answer opens nothing");
+}
+
+#[test]
+fn a_task_is_written_and_goes_to_claude() {
+    let folder = std::env::temp_dir().to_string_lossy().into_owned();
+    let (mut show, chat) = waiting_show(Door::Terminal);
+    let place = Box::new(Whereabouts {
+        folder: folder.as_str().into(),
+        ..Whereabouts::default()
+    });
+    let at = Event::new(show.now + 1, EventKind::ChatAt { chat, place });
+    show.app.begin(&[at]);
+    show.key(Key::NewTask);
+    assert!(show.app.is_typing());
+    let project = show.app.places(&Command::Project("bakery".into()));
+    show.click(project[0].x + 3, project[0].y + 3);
+    assert!(
+        show.app.places(&Command::SendTask).is_empty(),
+        "no text yet"
+    );
+
+    // Letters that are commands elsewhere are letters here.
+    show.app.input(Input::Text("Hello, хлеб".to_string()));
+    show.app.input(Input::Edit(Edit::Backspace));
+    show.app.input(Input::Text("б!\n2".to_string()));
+    show.draw();
+    let kind = show.app.places(&Command::Kind(Some("scout".into())));
+    show.click(kind[0].x + 3, kind[0].y + 3);
+    let send = show.app.places(&Command::SendTask);
+    let request = show.click(send[0].x + 3, send[0].y + 3);
+    let text = "Give this to the subagent `scout`:\n\nHello, хлеб!\n2".to_string();
+    assert_eq!(
+        request,
+        Some(Request::Open(Target::NewChat { folder, text }))
+    );
+    assert_eq!(show.app.panel, Panel::None);
+    assert!(show.app.task.field.is_blank(), "nothing is kept");
+}
+
+#[test]
+fn a_draft_survives_a_closed_form() {
+    let mut show = Show::at(30, Lang::Ru);
+    show.key(Key::NewTask);
+    show.app.input(Input::Text("черновик".to_string()));
+    show.key(Key::Escape);
+    assert!(!show.app.is_typing());
+    show.app.input(Input::Text("мимо".to_string()));
+    show.key(Key::NewTask);
+    assert_eq!(show.app.task.field.text(), "черновик");
+    assert_eq!(
+        show.app.input(Input::Edit(Edit::Send)),
+        None,
+        "the demo sends nothing"
+    );
+    assert_eq!(show.app.task.field.text(), "черновик");
+}
+
+#[test]
+fn the_board_shows_every_chat_in_its_column() {
+    let door = Door::App("local_01234567-89ab-cdef-0123-456789abcdef".into());
+    let (mut show, chat) = waiting_show(door.clone());
+    // The board on the wall opens it.
+    let (dx, dy) = scene_corner();
+    show.click(dx + 160, dy + 115);
+    assert_eq!(show.app.panel, Panel::Board);
+    let card = show.app.places(&Command::OpenChat(chat));
+    let on_board = card.iter().max_by_key(|r| r.x).unwrap();
+    assert_eq!(
+        show.click(on_board.x + 20, on_board.y + 5),
+        Some(Request::Open(Target::Chat(door)))
+    );
+    for size in [(640, 360), (960, 540)] {
+        show.canvas = Canvas::new(size.0, size.1);
+        show.draw();
+    }
 }
 
 #[test]

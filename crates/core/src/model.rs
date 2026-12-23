@@ -354,6 +354,45 @@ impl Guild {
         });
     }
 
+    /// Projects whose folder is known, the latest used first.
+    pub fn folders(&self) -> Vec<(Arc<str>, Arc<str>)> {
+        let mut chats: Vec<&Chat> = self.chats.values().collect();
+        chats.sort_by_key(|c| (-c.seen, c.id));
+        let mut out: Vec<(Arc<str>, Arc<str>)> = Vec::new();
+        for c in chats {
+            if c.project.as_ref() != "?" && !out.iter().any(|(name, _)| *name == c.project) {
+                out.push((c.project.clone(), c.at.folder.clone()));
+            }
+        }
+        out
+    }
+
+    /// Agent types seen so far with the number of runs, the most used first.
+    pub fn kinds(&self) -> Vec<(Arc<str>, usize)> {
+        let mut out: BTreeMap<Arc<str>, usize> = BTreeMap::new();
+        for a in self.agents.values().filter(|a| a.intro.phase.is_none()) {
+            if !a.intro.type_name.is_empty() {
+                *out.entry(a.intro.type_name.clone()).or_default() += 1;
+            }
+        }
+        let mut out: Vec<_> = out.into_iter().collect();
+        out.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        out
+    }
+
+    /// Middle values of time and tokens of finished runs of an agent type.
+    pub fn usual(&self, kind: &str) -> Option<(Millis, u64)> {
+        let runs = self.agents.values().filter(|a| {
+            a.intro.type_name.as_ref() == kind && a.outcome().is_some_and(Outcome::is_good)
+        });
+        let (mut times, mut tokens): (Vec<_>, Vec<_>) = runs
+            .map(|a| (a.duration(self.now), a.tokens.headline()))
+            .unzip();
+        times.sort_unstable();
+        tokens.sort_unstable();
+        Some((*times.get(times.len() / 2)?, *tokens.get(tokens.len() / 2)?))
+    }
+
     /// Chats that wait for their person, the longest wait first.
     pub fn waiting(&self) -> Vec<&Chat> {
         let mut out: Vec<&Chat> = self

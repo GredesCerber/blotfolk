@@ -11,6 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+arboard.workspace = true
 guild-claude.workspace = true
 guild-core.workspace = true
 guild-dnd.workspace = true

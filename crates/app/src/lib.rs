@@ -4,6 +4,7 @@
 pub mod app;
 pub mod args;
 pub mod demo;
+pub mod edit;
 pub mod feed;
 pub mod host;
 pub mod open;

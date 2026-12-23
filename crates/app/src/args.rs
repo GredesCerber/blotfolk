@@ -22,12 +22,12 @@ Pictures without a window:
   --switch <seconds>   change the world every so often in the animation
   --size <WxH>         size in logical pixels (default 640x360)
   --scale <n>          enlargement (default 2)
-  --open <history|card|help|result>  open a panel in the picture
+  --open <panel>       open a panel in the picture: history, card, help, result, board, task
 
   -h, --help           this text
   -V, --version        version
 
-Keys: Tab switches the world, W goes to the chat that waits for you, H history,
+Keys: Tab switches the world, W goes to the chat that waits for you, B board, N new task, H history,
 L language, Esc closes, Space pauses a replay, F1 explains the signs, F11 fills the screen.
 The app only reads files, never writes any (except --shot and --gif) and never
 connects to the network.
@@ -38,6 +38,9 @@ pub enum Panel {
     #[default]
     None,
     Help,
+    Board,
+    /// The form of a new task.
+    Task,
     History,
     /// Only for pictures: the sheet with a result.
     Result,
@@ -126,6 +129,8 @@ pub fn parse(list: impl IntoIterator<Item = String>) -> Result<Parsed, String> {
                 args.open = match value()?.as_str() {
                     "history" => Panel::History,
                     "help" => Panel::Help,
+                    "board" => Panel::Board,
+                    "task" => Panel::Task,
                     "result" => Panel::Result,
                     "card" => Panel::Card,
                     other => return Err(format!("unknown panel: {other}")),

@@ -38,6 +38,9 @@ pub struct Words {
     pub level: &'static str,
     /// Heading of the latest tasks on the left.
     pub tasks: &'static str,
+    /// The board with chats by their state.
+    pub board: &'static str,
+    pub new_task: &'static str,
     /// Title of the history panel.
     pub history: &'static str,
     /// Shown over the chat that needs its person.

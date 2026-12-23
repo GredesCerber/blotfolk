@@ -111,6 +111,29 @@ pub const STAIRWELL: (i32, i32) = (202, 278);
 /// Flight `n` goes from floor `n` at `.0` to floor `n + 1` at `.1`.
 pub const STAIRS: [(i32, i32); 2] = [(212, 268), (268, 212)];
 
+/// The board with tasks on the wall of the middle floor.
+pub const WALL_BOARD: Area = Area {
+    left: 151,
+    top: 108,
+    right: 200,
+    bottom: 166,
+};
+
+/// A rectangle of the scene.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Area {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+impl Area {
+    pub fn contains(&self, (x, y): &(i32, i32)) -> bool {
+        (self.left..self.right).contains(x) && (self.top..self.bottom).contains(y)
+    }
+}
+
 pub const DOOR_X: i32 = 20;
 /// Where the monster stands; it looks to the left.
 pub const MONSTER_X: i32 = 448;

@@ -9,8 +9,17 @@ use guild_core::event::Door;
 /// checked on 2026-12-24 with version 19.56994 of the app.
 const CHAT: &str = "claude://claude.ai/epitaxy/";
 
+/// Opens a new chat in a folder with the text filled in. Documented; the desktop app asks
+/// about the folder, and nothing is sent until the person presses Enter there.
+const NEW_CHAT: &str = "claude://code/new";
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
+    /// A new chat with a task filled in.
+    NewChat {
+        folder: String,
+        text: String,
+    },
     Chat(Door),
     /// An `https://` page.
     Web(String),
@@ -23,6 +32,12 @@ pub fn open(target: &Target) -> Result<(), String> {
         Target::Chat(Door::App(id)) => address(&chat_address(id).ok_or("bad chat id")?),
         Target::Chat(Door::Background(id)) => attach(id),
         Target::Chat(Door::Closed | Door::Terminal) => Err("nowhere to go".to_string()),
+        Target::NewChat { folder, text } => {
+            if !Path::new(folder).is_dir() {
+                return Err("the folder of the project is gone".to_string());
+            }
+            address(&new_chat_address(folder, text))
+        }
         Target::Web(url) if url.starts_with("https://") => address(url),
         Target::Web(_) => Err("only https pages are opened".to_string()),
         Target::File(path) => show(path),
@@ -34,6 +49,23 @@ fn chat_address(id: &str) -> Option<String> {
     let uuid = id.strip_prefix("local_")?;
     let good = uuid.len() == 36 && uuid.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-');
     good.then(|| format!("{CHAT}{id}"))
+}
+
+fn new_chat_address(folder: &str, text: &str) -> String {
+    format!("{NEW_CHAT}?folder={}&q={}", encoded(folder), encoded(text))
+}
+
+/// Percent-encoding of everything that is not a plain letter, digit or one of `-_.~`.
+fn encoded(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() * 3);
+    for b in text.bytes() {
+        if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
+            out.push(char::from(b));
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
 }
 
 /// Ids of background sessions are short hexadecimal numbers.
@@ -134,6 +166,21 @@ mod tests {
         assert!(is_session_id("d699fe1c"));
         assert!(!is_session_id("--help"));
         assert!(!is_session_id("a & b"));
+    }
+
+    #[test]
+    fn a_task_travels_safely_in_an_address() {
+        let got = new_chat_address("C:\\my code", "Да & нет?\n#1 50%");
+        assert_eq!(
+            got,
+            "claude://code/new?folder=C%3A%5Cmy%20code&q=\
+             %D0%94%D0%B0%20%26%20%D0%BD%D0%B5%D1%82%3F%0A%231%2050%25"
+        );
+        let gone = Target::NewChat {
+            folder: "C:/no/such/folder".to_string(),
+            text: "x".to_string(),
+        };
+        assert!(open(&gone).is_err());
     }
 
     #[test]

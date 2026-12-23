@@ -11,14 +11,15 @@ use guild_kit::Lang;
 use softbuffer::{Context, Surface};
 use winit::application::ApplicationHandler;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
-use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::event::{ElementState, KeyEvent, Modifiers, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, OwnedDisplayHandle};
-use winit::keyboard::{KeyCode, PhysicalKey};
+use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 use winit::window::{CursorIcon, Fullscreen, Icon, Theme, Window, WindowId};
 
-use crate::app::{App, Input, Key, MIN_SIZE, Mode, Pace, Request};
+use crate::app::{App, Edit, Input, Key, MIN_SIZE, Mode, Pace, Request};
 use crate::args::Args;
 use crate::demo::Demo;
+use crate::edit::Move;
 use crate::feed::{self, Feed, Message};
 
 /// Until the first records are read people appear at their places instead of walking in,
@@ -53,6 +54,7 @@ pub fn run(args: &Args, lang: Lang) -> Result<(), String> {
         settled: false,
         last: Instant::now(),
         next: Instant::now(),
+        keys: Modifiers::default(),
         problem: None,
     };
     events.run_app(&mut host).map_err(|e| e.to_string())?;
@@ -80,6 +82,7 @@ struct Host {
     settled: bool,
     last: Instant,
     next: Instant,
+    keys: Modifiers,
     problem: Option<String>,
 }
 
@@ -361,12 +364,48 @@ fn enlarge(
     }
 }
 
+/// What a key does while a text is being written.
+fn typed(event: &KeyEvent, keys: ModifiersState) -> Option<Input> {
+    let PhysicalKey::Code(code) = event.physical_key else {
+        return event.text.as_ref().map(|t| Input::Text(t.to_string()));
+    };
+    let ctrl = keys.control_key() && !keys.alt_key();
+    let edit = match code {
+        KeyCode::Escape => return Some(Input::Key(Key::Escape)),
+        KeyCode::KeyV if ctrl => return clipboard().map(Input::Text),
+        KeyCode::Insert if keys.shift_key() => return clipboard().map(Input::Text),
+        KeyCode::Enter | KeyCode::NumpadEnter if ctrl => Edit::Send,
+        KeyCode::Enter | KeyCode::NumpadEnter => return Some(Input::Text("\n".to_string())),
+        KeyCode::Backspace if ctrl => Edit::DeleteWord,
+        KeyCode::Backspace => Edit::Backspace,
+        KeyCode::Delete => Edit::Delete,
+        KeyCode::ArrowLeft if ctrl => Edit::Go(Move::WordLeft),
+        KeyCode::ArrowRight if ctrl => Edit::Go(Move::WordRight),
+        KeyCode::ArrowLeft => Edit::Go(Move::Left),
+        KeyCode::ArrowRight => Edit::Go(Move::Right),
+        KeyCode::ArrowUp => Edit::Go(Move::Up),
+        KeyCode::ArrowDown => Edit::Go(Move::Down),
+        KeyCode::Home => Edit::Go(Move::LineStart),
+        KeyCode::End => Edit::Go(Move::LineEnd),
+        _ if ctrl => return None,
+        _ => return event.text.as_ref().map(|t| Input::Text(t.to_string())),
+    };
+    Some(Input::Edit(edit))
+}
+
+/// The text on the clipboard; read only for Ctrl+V.
+fn clipboard() -> Option<String> {
+    arboard::Clipboard::new().ok()?.get_text().ok()
+}
+
 fn key(code: KeyCode) -> Option<Key> {
     Some(match code {
         KeyCode::Tab => Key::World,
         KeyCode::KeyH => Key::History,
         KeyCode::F1 => Key::Help,
         KeyCode::KeyW => Key::Waiting,
+        KeyCode::KeyB => Key::Board,
+        KeyCode::KeyN => Key::NewTask,
         KeyCode::KeyL => Key::Language,
         KeyCode::Escape => Key::Escape,
         KeyCode::Space => Key::Pause,
@@ -439,6 +478,7 @@ impl ApplicationHandler for Host {
                 let (x, y) = screen.point();
                 self.input(Input::Click(x, y));
             }
+            WindowEvent::ModifiersChanged(keys) => self.keys = keys,
             WindowEvent::MouseWheel { delta, .. } => {
                 let lines = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y,
@@ -452,6 +492,12 @@ impl ApplicationHandler for Host {
                 is_synthetic: false,
                 ..
             } if event.state == ElementState::Pressed => {
+                if self.app.is_typing() {
+                    if let Some(input) = typed(&event, self.keys.state()) {
+                        self.input(input);
+                    }
+                    return;
+                }
                 let PhysicalKey::Code(code) = event.physical_key else {
                     return;
                 };

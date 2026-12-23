@@ -16,6 +16,7 @@ guild-kit = { path = "crates/kit" }
 guild-claude = { path = "crates/claude" }
 guild-office = { path = "crates/office" }
 guild-dnd = { path = "crates/dnd" }
+arboard = { version = "3", default-features = false }
 gif = "0.14"
 jiff = "1.1"
 png = "0.18"

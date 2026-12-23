@@ -9,12 +9,16 @@ Current goal, plan, decisions and next steps: [docs/STATUS.md](docs/STATUS.md). 
 
 ## Hard rules
 
-- **Read only.** The app reads `~/.claude/projects` and `~/.claude/sessions/*.json`. It never
-  writes there, never changes Claude settings or hooks, never opens the `*.key` files.
+- **Watching is read only.** The app reads `~/.claude/projects` and `~/.claude/sessions/*.json`. It
+  never writes there, never changes Claude settings or hooks, never opens the `*.key` files.
+- **Acting only on a click of the person,** and only through `crates/app/src/open.rs`: the two
+  `claude://` forms built there, `https://` pages, files shown in Explorer. Never start, stop or
+  approve anything else, never answer a permission request, never loosen a permission mode.
 - **No network at all.** No HTTP client, telemetry or update check in the dependency tree.
-- **Privacy.** Prompt, reply, command and file texts are never kept in memory after
-  parsing and never shown: only project and chat names, role, the short task description,
-  the kind of action, tool name, model, times and token counts.
+- **Privacy.** Prompt, command and file texts are never kept in memory after parsing and never
+  shown: only project and chat names, role, the short task description, the kind of action, tool
+  name, model, times and token counts. The one exception is the last message of an agent or chat:
+  read by `crates/claude/src/said.rs` on a click, dropped when the sheet closes, never in pictures.
 - **No real data in the repository:** no transcripts, project names, user names or local
   paths in tests, fixtures, screenshots or examples. Everything there is made up.
 - **The logic does not know the world on screen.** `guild-core` and `guild-claude` must not
@@ -42,6 +46,7 @@ claude (transcripts -> events)     -> core
 | `crates/kit/` | The creatures and their poses, bubbles, scene order, the `World` trait, preview stages |
 | `crates/office/`, `crates/dnd/` | The worlds: rooms, outfits, monster, words, panel colours |
 | `crates/app/src/app.rs`, `ui/` | State of the window, input, panels; works without a window |
+| `crates/app/src/open.rs`, `report.rs` | Everything that leaves the window; the last message made readable |
 | `crates/app/src/host.rs` | The window (winit + softbuffer), frame pacing |
 | `crates/app/src/demo.rs` | The made-up story of `--demo` |
 | `docs/STYLE.md` | Style guide for all drawings |

@@ -13,6 +13,7 @@ use guild_kit::scene::{Marks, Painter, actor_at, raised_hand_at};
 use guild_kit::{Lang, World};
 
 use crate::args::Panel;
+use crate::edit::{Move, TextField};
 use crate::feed::Order;
 use crate::open::Target;
 use crate::report::{Link, Report, Tone};
@@ -50,7 +51,7 @@ pub enum Pace {
     Quiet,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Input {
     Move(i32, i32),
     Leave,
@@ -58,12 +59,28 @@ pub enum Input {
     /// Lines, positive is up.
     Wheel(f32),
     Key(Key),
+    /// Typed or pasted into the open form.
+    Text(String),
+    Edit(Edit),
+}
+
+/// Keys of the text field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edit {
+    Go(Move),
+    Backspace,
+    Delete,
+    DeleteWord,
+    /// Ctrl+Enter.
+    Send,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
     World,
     Help,
+    Board,
+    NewTask,
     History,
     Language,
     Escape,
@@ -80,6 +97,15 @@ pub enum Request {
     Order(Order),
     /// Open this outside of the window.
     Open(Target),
+}
+
+/// The task that is being written. It stays while the app runs, also when the form is closed.
+#[derive(Default)]
+pub struct TaskForm {
+    pub field: TextField,
+    pub project: Option<Arc<str>>,
+    /// Agent type; `None` leaves the choice to the chat.
+    pub kind: Option<Arc<str>>,
 }
 
 /// The sheet with somebody's last message.
@@ -230,6 +256,7 @@ pub struct App {
     pub no_replay: Option<AgentId>,
     pub mouse: Option<(i32, i32)>,
     pub reading: Option<Reading>,
+    pub task: TaskForm,
     /// A short message at the bottom and the seconds it has left.
     pub notice: Option<(String, f32)>,
     worlds: [&'static dyn World; 2],
@@ -270,6 +297,7 @@ impl App {
             no_replay: None,
             mouse: None,
             reading: None,
+            task: TaskForm::default(),
             notice: None,
             worlds: [&OFFICE, &DND],
             painters: [None, None],
@@ -379,10 +407,11 @@ impl App {
             Pace::Quiet
         } else if stage.is_lively() || self.replay.is_some() {
             Pace::Lively
-        } else if stage
-            .actors
-            .iter()
-            .any(|a| a.place != layout::Place::Rest || a.asking)
+        } else if self.is_typing()
+            || stage
+                .actors
+                .iter()
+                .any(|a| a.place != layout::Place::Rest || a.asking)
         {
             Pace::Calm
         } else {
@@ -407,6 +436,9 @@ impl App {
                     return self.command(Command::OpenChat(id), x);
                 }
                 let picked = self.actor_under(x, y);
+                if picked.is_none() && self.is_wall_board(x, y) {
+                    return self.command(Command::Board, x);
+                }
                 self.select(picked);
             }
             Input::Wheel(lines) => {
@@ -423,10 +455,28 @@ impl App {
                     self.projects_scroll = (self.projects_scroll + step).max(0);
                 }
             }
+            Input::Text(text) => {
+                if self.is_typing() {
+                    self.task.field.insert(&text);
+                }
+            }
+            Input::Edit(edit) if self.is_typing() => {
+                let field = &mut self.task.field;
+                match edit {
+                    Edit::Go(step) => field.go(step, ui::FIELD_WIDTH),
+                    Edit::Backspace => field.backspace(),
+                    Edit::Delete => field.delete(),
+                    Edit::DeleteWord => field.delete_word(),
+                    Edit::Send => return self.command(Command::SendTask, 0),
+                }
+            }
+            Input::Edit(_) => {}
             Input::Key(key) => {
                 let command = match key {
                     Key::World => Command::World(1 - self.world),
                     Key::Help => Command::Help,
+                    Key::Board => Command::Board,
+                    Key::NewTask => Command::NewTask,
                     Key::History => Command::History,
                     Key::Language => Command::Language,
                     Key::Escape => Command::Close,
@@ -465,6 +515,32 @@ impl App {
                     _ => Panel::Help,
                 };
             }
+            Command::Board => {
+                self.panel = match self.panel {
+                    Panel::Board => Panel::None,
+                    _ => Panel::Board,
+                };
+            }
+            Command::NewTask => {
+                self.reading = None;
+                self.panel = Panel::Task;
+                if self.task.project.is_none() {
+                    // The project in view, else the one used last.
+                    let first = self.guild.folders().first().map(|(name, _)| name.clone());
+                    self.task.project = self.open_project().or(first);
+                }
+            }
+            Command::Project(name) => self.task.project = Some(name),
+            Command::Kind(kind) => self.task.kind = kind,
+            Command::Field(area) => {
+                let y = self.mouse.map_or(0, |(_, y)| y);
+                let line = ((y - area.y) / ui::FIELD_LINE).max(0) as usize;
+                let first = ui::first_line(&self.task.field);
+                self.task
+                    .field
+                    .click(first + line, x - area.x, ui::FIELD_WIDTH);
+            }
+            Command::SendTask => return self.send_task(),
             Command::History => {
                 self.panel = match self.panel {
                     Panel::History => Panel::None,
@@ -563,6 +639,52 @@ impl App {
         None
     }
 
+    /// Keys go into the text field now.
+    pub fn is_typing(&self) -> bool {
+        self.panel == Panel::Task && self.reading.is_none()
+    }
+
+    /// The form can be sent: there is a text and a project.
+    pub fn is_task_ready(&self) -> bool {
+        !self.task.field.is_blank() && self.task.project.is_some()
+    }
+
+    fn send_task(&mut self) -> Option<Request> {
+        if !self.is_task_ready() {
+            return None;
+        }
+        let project = self.task.project.clone()?;
+        let folders = self.guild.folders();
+        let folder = folders.iter().find(|(name, _)| *name == project);
+        let folder = folder.map(|(_, f)| f.to_string()).unwrap_or_default();
+        let words = self.task.field.text().trim();
+        let text = match &self.task.kind {
+            Some(kind) => format!("{} `{kind}`:\n\n{words}", labels(self.lang).delegate),
+            None => words.to_string(),
+        };
+        let request = self.leave(Target::NewChat { folder, text });
+        if request.is_some() {
+            // The text lives in Claude now.
+            self.task = TaskForm::default();
+            self.panel = Panel::None;
+        }
+        request
+    }
+
+    /// The form with a made-up task, for pictures.
+    pub fn fill_demo_task(&mut self) {
+        self.command(Command::NewTask, 0);
+        self.task.kind = Some("reader".into());
+        self.task.field = TextField::new(match self.lang {
+            Lang::Ru => {
+                "Прочитай отзывы за декабрь и выпиши пять частых просьб.\nК каждой добавь пример."
+            }
+            Lang::En => {
+                "Read the reviews of December and list the five most frequent wishes.\nAdd an example to each."
+            }
+        });
+    }
+
     /// Something is to be opened outside. The demo has nothing real to open.
     fn leave(&mut self, target: Target) -> Option<Request> {
         let label = labels(self.lang);
@@ -631,6 +753,12 @@ impl App {
         }
     }
 
+    /// The board on the wall of the middle floor.
+    fn is_wall_board(&self, x: i32, y: i32) -> bool {
+        let area = layout::WALL_BOARD;
+        area.contains(&(x - self.scene.x, y - self.scene.y))
+    }
+
     fn actor_under(&self, x: i32, y: i32) -> Option<ActorId> {
         if !self.scene.contains(x, y) {
             return None;
@@ -648,7 +776,7 @@ impl App {
     pub fn is_clickable(&self, x: i32, y: i32) -> bool {
         match self.hits.iter().rev().find(|h| h.area.contains(x, y)) {
             Some(hit) => hit.command != Command::Nothing,
-            None => self.actor_under(x, y).is_some(),
+            None => self.actor_under(x, y).is_some() || self.is_wall_board(x, y),
         }
     }
 
