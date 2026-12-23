@@ -97,6 +97,7 @@ fn live(args: &Args, lang: Lang) -> io::Result<Show> {
                 Message::Events(list) => events.extend(list),
                 Message::Backlog(n) => ready = n == 0,
                 Message::Replay(..) => {}
+                Message::Lost => return Err(io::Error::other("reading stopped")),
             }
         }
         if ready {

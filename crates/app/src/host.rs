@@ -21,8 +21,13 @@ use crate::args::Args;
 use crate::demo::Demo;
 use crate::feed::{self, Feed, Message};
 
-/// For this long after the start people appear at their places instead of walking in.
-const ARRIVAL: Duration = Duration::from_millis(1500);
+/// Until the first records are read people appear at their places instead of walking in,
+/// but not longer than this.
+const ARRIVAL: Duration = Duration::from_secs(30);
+/// Shortest time between two pictures drawn because of the mouse.
+const HAND: Duration = Duration::from_millis(16);
+/// How often a hidden window takes new events.
+const HIDDEN: Duration = Duration::from_secs(2);
 
 pub fn run(args: &Args, lang: Lang) -> Result<(), String> {
     let now = feed::now();
@@ -45,6 +50,7 @@ pub fn run(args: &Args, lang: Lang) -> Result<(), String> {
         context,
         screen: None,
         started: Instant::now(),
+        settled: false,
         last: Instant::now(),
         next: Instant::now(),
         problem: None,
@@ -70,6 +76,8 @@ struct Host {
     context: Context<OwnedDisplayHandle>,
     screen: Option<Screen>,
     started: Instant,
+    /// The first records are read: from now on people walk in.
+    settled: bool,
     last: Instant,
     next: Instant,
     problem: Option<String>,
@@ -159,25 +167,37 @@ impl Host {
         })
     }
 
-    /// Takes new events, moves the stage and draws.
-    fn frame(&mut self) {
+    /// Takes new events and moves the stage.
+    fn advance(&mut self) {
         let instant = Instant::now();
         let dt = instant.duration_since(self.last).as_secs_f32();
         self.last = instant;
         let now = feed::now();
+        self.app.offset = feed::local_offset();
         let mut fresh = Vec::new();
+        let mut ready = false;
         for message in self.feed.iter_mut().flat_map(|f| f.take(now)) {
             match message {
                 Message::Events(list) => fresh.extend(list),
-                Message::Backlog(n) => self.app.backlog = n,
+                Message::Backlog(n) => {
+                    self.app.backlog = n;
+                    ready |= n == 0;
+                }
+                Message::Lost => self.app.lost = true,
                 Message::Replay(agent, events) => self.app.play(agent, events),
             }
         }
-        if self.started.elapsed() < ARRIVAL && !fresh.is_empty() && self.app.mode == Mode::Live {
+        if !self.settled && !fresh.is_empty() {
             self.app.begin(&fresh);
             fresh.clear();
         }
+        self.settled |= ready || self.app.mode == Mode::Demo || self.started.elapsed() > ARRIVAL;
         self.app.update(now, dt, &fresh);
+    }
+
+    /// Moves the stage and draws it.
+    fn frame(&mut self) {
+        self.advance();
         if let Some(screen) = &mut self.screen
             && let Err(problem) = screen.show(&mut self.app)
         {
@@ -191,8 +211,8 @@ impl Host {
         {
             feed.order(agent);
         }
-        // Answer at once, not with the next planned frame.
-        self.next = Instant::now();
+        // Answer soon, not with the next planned frame.
+        self.next = self.next.min(self.last + HAND);
     }
 }
 
@@ -415,7 +435,12 @@ impl ApplicationHandler for Host {
                 };
                 self.input(Input::Wheel(lines));
             }
-            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
+            // Keys that were down when the window got the focus were meant for another one.
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic: false,
+                ..
+            } if event.state == ElementState::Pressed => {
                 let PhysicalKey::Code(code) = event.physical_key else {
                     return;
                 };
@@ -423,7 +448,9 @@ impl ApplicationHandler for Host {
                     let full = screen.window.fullscreen().is_none();
                     let mode = full.then_some(Fullscreen::Borderless(None));
                     screen.window.set_fullscreen(mode);
-                } else if let Some(key) = key(code) {
+                } else if let Some(key) = key(code)
+                    && (!event.repeat || matches!(key, Key::Up | Key::Down))
+                {
                     self.input(Input::Key(key));
                 }
             }
@@ -443,7 +470,10 @@ impl ApplicationHandler for Host {
         let now = Instant::now();
         if hidden {
             // Nothing to see: only keep up with the events, once in a while.
-            self.next = self.next.max(now + Duration::from_secs(2));
+            if now >= self.next {
+                self.advance();
+                self.next = now + HIDDEN;
+            }
             events.set_control_flow(ControlFlow::WaitUntil(self.next));
             return;
         }

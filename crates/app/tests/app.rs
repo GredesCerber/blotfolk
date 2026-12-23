@@ -3,7 +3,7 @@
 use agent_guild::app::{App, Input, Key, MIN_SIZE, Mode, Pace, Request};
 use agent_guild::args::Panel;
 use agent_guild::demo::{Demo, LOOP, PICTURE_TIME};
-use guild_core::event::{AgentId, Millis};
+use guild_core::event::{AgentId, Millis, Role};
 use guild_core::model::Filter;
 use guild_core::stage::ActorId;
 use guild_gfx::Canvas;
@@ -43,6 +43,12 @@ impl Show {
 
     fn draw(&mut self) {
         self.app.render(&mut self.canvas);
+    }
+
+    /// The way from the button of the card to the replay.
+    fn watch(&mut self, agent: AgentId) {
+        self.app.loading = Some(agent);
+        self.app.play(agent, self.demo.replay(agent));
     }
 
     fn click(&mut self, x: i32, y: i32) -> Option<Request> {
@@ -149,7 +155,7 @@ fn choosing_a_project_leaves_only_its_people() {
 fn a_finished_run_can_be_watched_again() {
     let mut show = Show::at(60, Lang::En);
     let agent = AgentId::of("demo-past-3");
-    show.app.play(agent, show.demo.replay(agent));
+    show.watch(agent);
     show.draw();
     let replay = show.app.replay.as_ref().expect("a replay runs");
     assert!(replay.speed > 1.0, "minutes are shown in seconds");
@@ -176,7 +182,7 @@ fn a_finished_run_can_be_watched_again() {
 fn jumping_in_a_replay_equals_waiting() {
     let mut show = Show::at(5, Lang::En);
     let agent = AgentId::of("demo-past-1");
-    show.app.play(agent, show.demo.replay(agent));
+    show.watch(agent);
     let replay = show.app.replay.as_mut().unwrap();
     let middle = replay.from + (replay.to - replay.from) / 2;
     replay.jump(middle);
@@ -188,6 +194,75 @@ fn jumping_in_a_replay_equals_waiting() {
     }
     let waited = show.app.replay.as_ref().unwrap().guild.agents[&agent].tokens;
     assert_eq!(jumped, waited);
+}
+
+#[test]
+fn a_replay_survives_a_long_gap() {
+    let mut show = Show::at(5, Lang::En);
+    show.watch(AgentId::of("demo-past-1"));
+    show.app.update(show.now + 60_000, 60.0, &[]);
+    let part = show.app.replay.as_ref().unwrap().progress();
+    assert!(part < 0.05, "the laptop slept, the replay waited: {part}");
+}
+
+#[test]
+fn choosing_somebody_else_ends_the_replay() {
+    let mut show = Show::at(5, Lang::En);
+    show.watch(AgentId::of("demo-past-1"));
+    let other = ActorId::Worker(AgentId::of("demo-past-2"));
+    show.app.select(Some(other));
+    show.draw();
+    assert!(show.app.replay.is_none());
+    assert_eq!(show.app.panel, Panel::Card);
+}
+
+#[test]
+fn a_late_or_empty_replay_does_no_harm() {
+    let mut show = Show::at(5, Lang::En);
+    let agent = AgentId::of("demo-past-1");
+    show.app.play(agent, show.demo.replay(agent));
+    assert!(show.app.replay.is_none(), "nobody waits for it any more");
+    show.app.loading = Some(agent);
+    show.app.play(agent, Vec::new());
+    assert!(show.app.replay.is_none());
+    assert_eq!(show.app.no_replay, Some(agent));
+    show.draw();
+}
+
+#[test]
+fn lists_do_not_scroll_beyond_their_end() {
+    let mut show = Show::at(60, Lang::En);
+    show.key(Key::History);
+    show.app.input(Input::Move(500, 200));
+    show.draw();
+    for _ in 0..200 {
+        show.app.input(Input::Wheel(-3.0));
+    }
+    show.draw();
+    let end = show.app.history_scroll;
+    assert!(end > 0 && end < 2000, "{end}");
+    show.app.input(Input::Wheel(1.0));
+    show.draw();
+    assert!(show.app.history_scroll < end, "moves at once");
+    show.app.input(Input::Move(20, 200));
+    show.app.input(Input::Wheel(-300.0));
+    show.draw();
+    assert_eq!(show.app.projects_scroll, 0, "a short list does not move");
+}
+
+#[test]
+fn a_new_day_forgets_the_old_runs_but_not_the_levels() {
+    let mut show = Show::at(60, Lang::En);
+    let levels = |app: &App| Role::ALL.map(|r| app.guild.skill(r));
+    let before = levels(&show.app);
+    let runs = show.app.guild.agents.len();
+    let day = 24 * 3_600_000;
+    // Yesterday's runs are kept for one more day.
+    show.app.update(show.now + day, 0.1, &[]);
+    assert_eq!(show.app.guild.agents.len(), runs);
+    show.app.update(show.now + 2 * day, 0.1, &[]);
+    assert!(show.app.guild.agents.len() < runs);
+    assert_eq!(levels(&show.app), before);
 }
 
 #[test]

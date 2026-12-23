@@ -96,8 +96,7 @@ const fn run(
     chat: usize,
     kind: &'static str,
     model: &'static str,
-    ru: &'static str,
-    en: &'static str,
+    (ru, en): (&'static str, &'static str),
     steps: &'static [(i64, Do)],
     end: Outcome,
 ) -> Run {
@@ -139,33 +138,33 @@ use Outcome::{Done, Failed, Limit, Stopped, Vanished};
 /// One round of the story. The best moment for a picture is around second 40.
 #[rustfmt::skip]
 const STORY: &[Run] = &[
-    run(0, 0, "scout", "haiku", "Найти, где считается скидка", "Find where discounts are counted",
+    run(0, 0, "scout", "haiku", ("Найти, где считается скидка", "Find where discounts are counted"),
         &[(9, Grep), (7, Read), (8, Grep), (6, Read)], Done),
-    run(2, 0, "general-purpose", "sonnet", "Собрать корзину заново", "Rebuild the cart",
+    run(2, 0, "general-purpose", "sonnet", ("Собрать корзину заново", "Rebuild the cart"),
         &[(12, Read), (22, Edit), (10, Bash), (30, Edit), (14, Check(true))], Done),
-    run(4, 2, "advisor", "fable", "Выбрать способ объезда", "Choose the way around rocks",
+    run(4, 2, "advisor", "fable", ("Выбрать способ объезда", "Choose the way around rocks"),
         &[(20, Read), (30, Read), (25, Read)], Done),
-    run(6, 1, "reader", "sonnet", "Понять, почему прогноз опаздывает", "Learn why the forecast is late",
+    run(6, 1, "reader", "sonnet", ("Понять, почему прогноз опаздывает", "Learn why the forecast is late"),
         &[(14, Read), (12, Web), (18, Read), (14, Web)], Done),
-    run(8, 2, "ecc:rust-build-resolver", "sonnet", "Починить сборку датчиков", "Repair the sensor build",
+    run(8, 2, "ecc:rust-build-resolver", "sonnet", ("Починить сборку датчиков", "Repair the sensor build"),
         &[(8, Bash), (8, Check(false)), (12, Bash), (12, Check(false)), (14, Edit), (9, Check(true)), (5, Bash)], Done),
-    run(12, 0, "ecc:security-reviewer", "opus", "Проверить оплату на дыры", "Check payments for holes",
+    run(12, 0, "ecc:security-reviewer", "opus", ("Проверить оплату на дыры", "Check payments for holes"),
         &[(18, Read), (12, Grep), (22, Read)], Done),
-    run(15, 1, "Plan", "opus", "План карты осадков", "Plan the rain map",
+    run(15, 1, "Plan", "opus", ("План карты осадков", "Plan the rain map"),
         &[(12, Read), (22, Ask), (14, Edit)], Done),
-    run(18, 2, "Explore", "haiku", "Собрать все настройки колёс", "Collect all wheel settings",
+    run(18, 2, "Explore", "haiku", ("Собрать все настройки колёс", "Collect all wheel settings"),
         &[(12, Grep), (14, Grep), (10, Read)], Done),
-    run(20, 1, "general-purpose", "sonnet", "Нарисовать значки погоды", "Draw the weather icons",
+    run(20, 1, "general-purpose", "sonnet", ("Нарисовать значки погоды", "Draw the weather icons"),
         &[(8, Read), (28, Edit), (12, Bash), (16, Edit)], Done),
-    run(24, 2, "general-purpose", "opus", "Научить марсоход разворачиваться", "Teach the rover to turn around",
+    run(24, 2, "general-purpose", "opus", ("Научить марсоход разворачиваться", "Teach the rover to turn around"),
         &[(10, Read), (30, Edit), (10, Bash), (20, Edit), (12, Check(true))], Done),
-    run(26, 0, "button-namer", "haiku", "Подписать кнопки в кассе", "Name the checkout buttons",
+    run(26, 0, "button-namer", "haiku", ("Подписать кнопки в кассе", "Name the checkout buttons"),
         &[(14, Wait), (20, Edit), (10, Bash)], Done),
-    run(28, 1, "web-fetch", "haiku", "Прочитать правила метеосервиса", "Read the weather service rules",
+    run(28, 1, "web-fetch", "haiku", ("Прочитать правила метеосервиса", "Read the weather service rules"),
         &[(30, Web), (12, Read)], Done),
-    run(58, 2, "scout", "haiku", "Найти старые маршруты", "Find the old routes",
+    run(58, 2, "scout", "haiku", ("Найти старые маршруты", "Find the old routes"),
         &[(10, Grep), (8, Read)], Vanished),
-    run(66, 0, "ecc:code-reviewer", "opus", "Посмотреть новую корзину", "Review the new cart",
+    run(66, 0, "ecc:code-reviewer", "opus", ("Посмотреть новую корзину", "Review the new cart"),
         &[(20, Read), (10, Grep), (16, Read)], Done),
     flow(74, "Survey", "Города на А-Ж", "Towns A-F", &[(14, Grep), (16, Web)]),
     flow(75, "Survey", "Города на З-О", "Towns G-M", &[(12, Grep), (20, Web)]),
@@ -173,17 +172,17 @@ const STORY: &[Run] = &[
     flow(110, "Verify", "Сверить температуры", "Check temperatures", &[(20, Read), (10, Check(true))]),
     flow(111, "Verify", "Сверить ветер", "Check the wind", &[(24, Read), (9, Check(true))]),
     flow(112, "Fix", "Исправить влажность", "Repair humidity", &[(10, Read), (16, Edit), (8, Check(true))]),
-    run(92, 3, "general-purpose", "sonnet", "Описать двенадцать чаёв", "Describe twelve teas",
+    run(92, 3, "general-purpose", "sonnet", ("Описать двенадцать чаёв", "Describe twelve teas"),
         &[(8, Read), (30, Edit)], Limit),
-    run(96, 0, "reader", "sonnet", "Сравнить способы доставки", "Compare delivery options",
+    run(96, 0, "reader", "sonnet", ("Сравнить способы доставки", "Compare delivery options"),
         &[(20, Web), (16, Read)], Failed),
-    run(104, 2, "ecc:rust-build-resolver", "sonnet", "Починить тест поворота", "Repair the turning test",
+    run(104, 2, "ecc:rust-build-resolver", "sonnet", ("Починить тест поворота", "Repair the turning test"),
         &[(8, Check(false)), (14, Bash), (12, Edit), (10, Check(true))], Done),
-    run(120, 0, "general-purpose", "sonnet", "Переписать письмо о заказе", "Rewrite the order letter",
+    run(120, 0, "general-purpose", "sonnet", ("Переписать письмо о заказе", "Rewrite the order letter"),
         &[(8, Read), (18, Edit)], Stopped),
-    run(126, 0, "advisor", "fable", "Стоит ли хранить корзину", "Should the cart be stored",
+    run(126, 0, "advisor", "fable", ("Стоит ли хранить корзину", "Should the cart be stored"),
         &[(24, Read), (16, Read)], Done),
-    run(146, 2, "general-purpose", "opus", "Записать поездку для показа", "Record a trip for the show",
+    run(146, 2, "general-purpose", "opus", ("Записать поездку для показа", "Record a trip for the show"),
         &[(12, Read), (18, Edit), (14, Bash)], Done),
 ];
 
@@ -433,6 +432,12 @@ impl Demo {
             self.ahead = next;
         }
         self.told.extend(out.iter().cloned());
+        // Replays need only the latest rounds.
+        let old = now - 4 * LOOP * SECOND;
+        if self.told.len() > 40_000 {
+            self.told
+                .retain(|e| e.at >= old || matches!(e.kind, EventKind::Chat { .. }));
+        }
         out
     }
 

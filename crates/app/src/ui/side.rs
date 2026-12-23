@@ -44,6 +44,7 @@ pub fn draw(ui: &mut Ui, app: &App, r: Rect) {
         ..whole
     };
     let scroll = app.projects_scroll.min((height - list.h).max(0));
+    ui.projects_scroll = scroll;
 
     ui.hit(r, Command::Nothing);
     let mut y = list.y - scroll;
@@ -95,7 +96,9 @@ pub fn draw(ui: &mut Ui, app: &App, r: Rect) {
         Rect::new(whole.x, top, whole.w, whole.bottom() - top),
     );
 
-    let note = if app.backlog > 0 {
+    let note = if app.lost {
+        labels(app.lang).lost
+    } else if app.backlog > 0 {
         labels(app.lang).reading
     } else if app.no_home {
         labels(app.lang).no_claude
@@ -207,6 +210,8 @@ fn row(
             ink,
             mouse,
             hits,
+            projects_scroll: 0,
+            history_scroll: 0,
         };
         let local = Rect::new(area.x - seen.x, area.y - seen.y, area.w, area.h);
         if let Some(face) = face {

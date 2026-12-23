@@ -1,7 +1,7 @@
 //! Where events come from while the app runs: the demo or a thread that reads the disk.
 
 use std::path::PathBuf;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::thread;
 use std::time::Duration;
 
@@ -22,6 +22,8 @@ pub enum Message {
     /// Bytes still to be read.
     Backlog(u64),
     Replay(AgentId, Vec<Event>),
+    /// The reading thread is gone; nothing more will come.
+    Lost,
 }
 
 pub enum Feed {
@@ -29,6 +31,7 @@ pub enum Feed {
     Live {
         messages: Receiver<Message>,
         orders: Sender<AgentId>,
+        lost: bool,
     },
 }
 
@@ -53,7 +56,11 @@ impl Feed {
         let (tell, messages) = channel();
         let (orders, told) = channel::<AgentId>();
         thread::spawn(move || read(home, since, &tell, &told));
-        Feed::Live { messages, orders }
+        Feed::Live {
+            messages,
+            orders,
+            lost: false,
+        }
     }
 
     /// Everything new since the last call; never waits.
@@ -64,7 +71,22 @@ impl Feed {
                 out.push(Message::Events(demo.poll(now)));
                 out
             }
-            Feed::Live { messages, .. } => messages.try_iter().collect(),
+            Feed::Live { messages, lost, .. } => {
+                let mut out = Vec::new();
+                loop {
+                    match messages.try_recv() {
+                        Ok(message) => out.push(message),
+                        Err(TryRecvError::Empty) => break,
+                        Err(TryRecvError::Disconnected) => {
+                            if !std::mem::replace(lost, true) {
+                                out.push(Message::Lost);
+                            }
+                            break;
+                        }
+                    }
+                }
+                out
+            }
         }
     }
 
@@ -106,5 +128,27 @@ fn read(home: PathBuf, since: Millis, tell: &Sender<Message>, orders: &Receiver<
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_dead_reader_is_reported_once() {
+        let (tell, messages) = channel();
+        let (orders, _told) = channel();
+        let mut feed = Feed::Live {
+            messages,
+            orders,
+            lost: false,
+        };
+        assert!(feed.take(0).is_empty());
+        assert!(tell.send(Message::Backlog(3)).is_ok());
+        drop(tell);
+        let list = feed.take(0);
+        assert!(matches!(list[..], [Message::Backlog(3), Message::Lost]));
+        assert!(feed.take(0).is_empty());
     }
 }

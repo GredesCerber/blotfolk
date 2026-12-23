@@ -52,6 +52,7 @@ pub fn draw(ui: &mut Ui, app: &App, scene: Rect) {
     }
     let height = ROW * runs.len() as i32;
     let scroll = app.history_scroll.min((height - list.h).max(0));
+    ui.history_scroll = scroll;
     for (i, a) in runs.iter().enumerate() {
         let area = Rect::new(
             list.x,

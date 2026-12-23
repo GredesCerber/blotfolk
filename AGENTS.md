@@ -13,8 +13,8 @@ Current goal, plan, decisions and next steps: [docs/STATUS.md](docs/STATUS.md). 
   writes there, never changes Claude settings or hooks, never opens the `*.key` files.
 - **No network at all.** No HTTP client, telemetry or update check in the dependency tree.
 - **Privacy.** Prompt, reply, command and file texts are never kept in memory after
-  parsing and never shown: only role, the short task description, the kind of action,
-  model, times and token counts.
+  parsing and never shown: only project and chat names, role, the short task description,
+  the kind of action, tool name, model, times and token counts.
 - **No real data in the repository:** no transcripts, project names, user names or local
   paths in tests, fixtures, screenshots or examples. Everything there is made up.
 - **The logic does not know the world on screen.** `guild-core` and `guild-claude` must not

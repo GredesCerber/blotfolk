@@ -40,8 +40,8 @@ Keys: `Tab` switches the world, `H` history, `L` language (Russian / English), `
 - The app **only reads**: `~/.claude/projects` (transcripts) and `~/.claude/sessions` (which
   chats are open). It never writes a file and never changes Claude's settings.
 - **No network at all**: there is no network library among its dependencies, and the CI checks that.
-- Texts of prompts, replies, commands and files are never shown and never kept: only roles,
-  short task names, kinds of actions, models, times and token counts.
+- Texts of prompts, replies, commands and files are never shown and never kept: only names of
+  projects and chats, roles, short task names, kinds of actions, models, times and token counts.
 
 ## Build
 

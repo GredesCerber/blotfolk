@@ -31,6 +31,9 @@ pub struct Labels {
     pub parent: &'static str,
     pub phase: &'static str,
     pub news: &'static str,
+    pub loading: &'static str,
+    pub no_replay: &'static str,
+    pub lost: &'static str,
 }
 
 static RU: Labels = Labels {
@@ -61,6 +64,9 @@ static RU: Labels = Labels {
     parent: "Позвал",
     phase: "Этап",
     news: "Новости",
+    loading: "Загружаю…",
+    no_replay: "Запись не читается",
+    lost: "Чтение остановилось: откройте программу заново",
 };
 
 static EN: Labels = Labels {
@@ -91,6 +97,9 @@ static EN: Labels = Labels {
     parent: "Called by",
     phase: "Phase",
     news: "News",
+    loading: "Loading…",
+    no_replay: "The record cannot be read",
+    lost: "Reading has stopped: please restart the app",
 };
 
 pub fn labels(lang: Lang) -> &'static Labels {

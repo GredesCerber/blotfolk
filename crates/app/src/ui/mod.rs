@@ -73,6 +73,15 @@ pub(crate) struct Ui<'a> {
     pub ink: &'static Ink,
     pub mouse: Option<(i32, i32)>,
     pub hits: Vec<Hit>,
+    pub projects_scroll: i32,
+    pub history_scroll: i32,
+}
+
+/// What the panels give back: places to click and scroll positions within bounds.
+pub struct Drawn {
+    pub hits: Vec<Hit>,
+    pub projects_scroll: i32,
+    pub history_scroll: i32,
 }
 
 impl Ui<'_> {
@@ -140,14 +149,16 @@ impl Ui<'_> {
     }
 }
 
-/// Draws all panels and returns the places that can be clicked.
-pub fn draw(c: &mut Canvas, app: &App) -> Vec<Hit> {
+/// Draws all panels.
+pub fn draw(c: &mut Canvas, app: &App) -> Drawn {
     let (w, h) = (c.width(), c.height());
     let mut ui = Ui {
         c,
         ink: app.theme().ink(),
         mouse: app.mouse,
         hits: Vec::new(),
+        projects_scroll: 0,
+        history_scroll: app.history_scroll,
     };
     let scene = scene_area(w, h);
     top::draw(&mut ui, app, Rect::new(0, 0, w, TOP_HEIGHT));
@@ -167,5 +178,9 @@ pub fn draw(c: &mut Canvas, app: &App) -> Vec<Hit> {
         Panel::History => history::draw(&mut ui, app, scene),
         Panel::Card => card::draw(&mut ui, app, scene),
     }
-    ui.hits
+    Drawn {
+        hits: ui.hits,
+        projects_scroll: ui.projects_scroll,
+        history_scroll: ui.history_scroll,
+    }
 }

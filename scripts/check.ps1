@@ -3,6 +3,7 @@
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot -Parent)
 
+$env:CARGO_TERM_COLOR = "never"
 $steps = @(
     @('fmt', @('fmt', '--all', '--check')),
     @('clippy', @('clippy', '-j', '6', '--workspace', '--all-targets', '--locked', '--quiet', '--', '-D', 'warnings')),

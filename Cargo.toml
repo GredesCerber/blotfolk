@@ -47,4 +47,4 @@ debug = false
 lto = true
 codegen-units = 1
 strip = true
-panic = "abort"
+# Unwinding stays on: the app tells about a failed reader thread instead of vanishing.

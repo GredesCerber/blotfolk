@@ -151,6 +151,8 @@ impl Replay {
     }
 
     fn update(&mut self, dt: f32) {
+        // After sleep or a hidden window it goes on from where it was.
+        let dt = dt.min(0.25);
         if self.paused || self.is_over() {
             return;
         }
@@ -194,6 +196,12 @@ pub struct App {
     pub backlog: u64,
     /// No transcripts on this computer.
     pub no_home: bool,
+    /// The reading thread is gone.
+    pub lost: bool,
+    /// The run whose replay is being loaded.
+    pub loading: Option<AgentId>,
+    /// The run whose replay could not be loaded.
+    pub no_replay: Option<AgentId>,
     pub mouse: Option<(i32, i32)>,
     worlds: [&'static dyn World; 2],
     painters: [Option<Painter>; 2],
@@ -228,6 +236,9 @@ impl App {
             offset,
             backlog: 0,
             no_home: false,
+            lost: false,
+            loading: None,
+            no_replay: None,
             mouse: None,
             worlds: [&OFFICE, &DND],
             painters: [None, None],
@@ -295,21 +306,21 @@ impl App {
         self.stage.tick(dt);
         if self.replay.is_none()
             && let Some(id) = self.selected
-            && !self.knows(id)
+            && !knows(&self.guild, id)
         {
             self.selected = None;
         }
     }
 
-    fn knows(&self, id: ActorId) -> bool {
-        match id {
-            ActorId::Lead(c) => self.guild.chats.contains_key(&c),
-            ActorId::Worker(a) => self.guild.agents.contains_key(&a),
-        }
-    }
-
+    /// Starts a replay; without events tells that it cannot be shown.
     pub fn play(&mut self, agent: AgentId, events: Vec<Event>) {
+        if self.loading != Some(agent) {
+            // Asked for something else in the meantime.
+            return;
+        }
+        self.loading = None;
         self.replay = Replay::new(agent, events);
+        self.no_replay = self.replay.is_none().then_some(agent);
         if self.replay.is_some() {
             self.selected = Some(ActorId::Worker(agent));
             self.panel = Panel::None;
@@ -423,7 +434,10 @@ impl App {
                 self.selected = None;
                 self.panel = Panel::None;
             }
-            Command::Replay(agent) => return Some(Request::Replay(agent)),
+            Command::Replay(agent) => {
+                self.loading = Some(agent);
+                return Some(Request::Replay(agent));
+            }
             Command::Pause => {
                 if let Some(r) = &mut self.replay {
                     if r.is_over() {
@@ -463,6 +477,13 @@ impl App {
     }
 
     pub fn select(&mut self, id: Option<ActorId>) {
+        self.loading = None;
+        if let (Some(replay), Some(id)) = (&self.replay, id)
+            && !knows(&replay.guild, id)
+        {
+            // Somebody from the news or the history: back to the present.
+            self.replay = None;
+        }
         self.selected = id;
         match id {
             Some(id) => {
@@ -545,7 +566,11 @@ impl App {
             painter.paint(c, self.view().1, &marks, &|id| self.label(id));
         });
         self.painters[self.world] = Some(painter);
-        self.hits = ui::draw(c, self);
+        let drawn = ui::draw(c, self);
+        self.hits = drawn.hits;
+        // The panels know how far their lists go.
+        self.projects_scroll = drawn.projects_scroll;
+        self.history_scroll = drawn.history_scroll;
         self.size = (c.width(), c.height());
         if let Some((old, age)) = &self.wipe
             && self.size == (old.width(), old.height())
@@ -570,6 +595,13 @@ impl App {
 
     pub fn is_chat_selected(&self, id: ChatId) -> bool {
         self.filter == Filter::Chat(id)
+    }
+}
+
+fn knows(guild: &Guild, id: ActorId) -> bool {
+    match id {
+        ActorId::Lead(c) => guild.chats.contains_key(&c),
+        ActorId::Worker(a) => guild.agents.contains_key(&a),
     }
 }
 

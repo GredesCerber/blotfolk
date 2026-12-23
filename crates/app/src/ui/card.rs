@@ -49,6 +49,8 @@ fn sheet(ui: &mut Ui, most: Rect, draw: impl Fn(&mut Ui, Rect) -> i32) {
         ink: ui.ink,
         mouse: None,
         hits: Vec::new(),
+        projects_scroll: 0,
+        history_scroll: 0,
     };
     let bottom = draw(&mut blind, most);
     let r = Rect {
@@ -164,7 +166,13 @@ fn worker(ui: &mut Ui, app: &App, a: &Agent, r: Rect) -> i32 {
     y = log(ui, app, a, Rect::new(r.x, y, r.w, bottom - y), label);
     if button {
         let b = Rect::new(r.x + 8, y + 3, r.w - 16, 17);
-        ui.button(b, label.watch_again, true, Command::Replay(a.id));
+        if app.loading == Some(a.id) {
+            ui.button(b, label.loading, false, Command::Nothing);
+        } else if app.no_replay == Some(a.id) {
+            ui.button(b, label.no_replay, false, Command::Nothing);
+        } else {
+            ui.button(b, label.watch_again, true, Command::Replay(a.id));
+        }
         y += 20;
     }
     y
