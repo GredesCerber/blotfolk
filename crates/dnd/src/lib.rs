@@ -1,91 +1,226 @@
-//! Work in progress.
+//! The fantasy world: an adventurers' guild hall, half tavern and half small castle, on
+//! a moonlit night. One module per room; `colors` holds the palette, `paint` the light.
+
+mod around;
+mod caves;
+mod colors;
+mod council;
+mod forge;
+mod furniture;
+mod library;
+mod monster;
+mod outfits;
+mod paint;
+mod scriptorium;
+mod shell;
+mod stairs;
+mod tavern;
+mod things;
+mod tower;
+mod words;
 
 use guild_core::event::Action;
 use guild_core::stage::{Figure, Monster, Stage};
 use guild_gfx::Canvas;
-use guild_gfx::canvas::{Rect, rgb};
+use guild_gfx::canvas::Rect;
 use guild_kit::creature::{Art, Outfit};
-use guild_kit::palette::figure_color;
 use guild_kit::{Ink, Lang, Words, World};
 
 pub struct Dnd;
 
-const NOTHING: Art = Art {
-    rows: &[],
-    colors: &[],
-    at: (0, 0),
-};
-
-static WORDS: Words = Words {
-    world: "?",
-    roles: ["?"; 8],
-    lead: "?",
-    actions: ["?"; 9],
-    done: "?",
-    failed: "?",
-    limit: "?",
-    stopped: "?",
-    vanished: "?",
-    projects: "?",
-    everything: "?",
-    working: "?",
-    finished: "?",
-    losses: "?",
-    time: "?",
-    tokens: "?",
-    level: "?",
-    history: "?",
-    asking: "?",
-    quiet: "?",
-};
-
-static INK: Ink = Ink {
-    back: rgb(0x201A2C),
-    panel: rgb(0x2C2540),
-    raised: rgb(0x3A3254),
-    active: rgb(0x54497A),
-    border: rgb(0x151020),
-    shine: rgb(0x5C5180),
-    text: rgb(0xF4EEDF),
-    dim: rgb(0xA79FBC),
-    accent: rgb(0xF5B942),
-    good: rgb(0x6CC24A),
-    bad: rgb(0xE5484D),
-    warn: rgb(0xF5B942),
-};
-
 impl World for Dnd {
-    fn words(&self, _lang: Lang) -> &'static Words {
-        &WORDS
-    }
-    fn ink(&self) -> &'static Ink {
-        &INK
-    }
-    fn paint_around(&self, _c: &mut Canvas, _scene: Rect) {}
-    fn paint_back(&self, _c: &mut Canvas) {}
-    fn paint_front(&self, _c: &mut Canvas) {}
-    fn paint_live(&self, _c: &mut Canvas, _stage: &Stage, _time: f32) {}
-    fn paint_air(&self, _c: &mut Canvas, _stage: &Stage, _time: f32) {}
-    fn paint_monster(&self, _c: &mut Canvas, _m: &Monster, _x: i32, _y: i32, _time: f32) {}
-    fn outfit(&self, figure: Figure) -> Outfit {
-        Outfit {
-            skin: figure_color(figure),
-            hat: None,
-            hides_curl: false,
-            chest: None,
-            back: None,
+    fn words(&self, lang: Lang) -> &'static Words {
+        match lang {
+            Lang::Ru => &words::RU,
+            Lang::En => &words::EN,
         }
     }
-    fn held(&self, _figure: Figure, _action: Action) -> Option<Art> {
-        None
+
+    fn ink(&self) -> &'static Ink {
+        &words::INK
     }
+
+    fn paint_around(&self, c: &mut Canvas, scene: Rect) {
+        around::paint(c, scene);
+    }
+
+    fn paint_back(&self, c: &mut Canvas) {
+        library::back(c);
+        tower::back(c);
+        council::back(c);
+        scriptorium::back(c);
+        tavern::back(c);
+        forge::back(c);
+        stairs::back(c);
+        shell::paint(c);
+        stairs::flights(c);
+    }
+
+    fn paint_front(&self, c: &mut Canvas) {
+        council::front(c);
+        scriptorium::front(c);
+        tower::front(c);
+    }
+
+    fn paint_live(&self, c: &mut Canvas, stage: &Stage, time: f32) {
+        tower::live(c, stage, time);
+        scriptorium::live(c, stage, time);
+        tavern::live(c, stage, time);
+        forge::live(c, stage, time);
+        let rooms: [&[(furniture::Burn, i32, i32)]; 6] = [
+            &library::FLAMES,
+            &tower::FLAMES,
+            &council::FLAMES,
+            &tavern::FLAMES,
+            &forge::FLAMES,
+            &stairs::FLAMES,
+        ];
+        for (kind, x, y) in rooms.into_iter().flatten() {
+            furniture::burn(c, *kind, (*x, *y), time);
+        }
+    }
+
+    fn paint_air(&self, c: &mut Canvas, stage: &Stage, time: f32) {
+        tower::air(c, stage, time);
+        scriptorium::air(c, time);
+        tavern::air(c, time);
+        forge::air(c, stage, time);
+    }
+
+    fn paint_monster(&self, c: &mut Canvas, monster: &Monster, x: i32, y: i32, time: f32) {
+        monster::paint(c, monster, x, y, time);
+    }
+
+    fn outfit(&self, figure: Figure) -> Outfit {
+        outfits::outfit(figure)
+    }
+
+    fn held(&self, figure: Figure, action: Action) -> Option<Art> {
+        things::held(figure, action)
+    }
+
     fn weapon(&self) -> Art {
-        NOTHING
+        things::SWORD
     }
+
     fn mug(&self) -> Art {
-        NOTHING
+        things::MUG
     }
+
     fn parcel(&self) -> Art {
-        NOTHING
+        things::TREASURE
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use guild_core::event::{Outcome, Role};
+    use guild_core::layout::{HEIGHT, WIDTH};
+    use guild_kit::preview::{Crowd, scene, stage};
+
+    static WORLD: Dnd = Dnd;
+
+    #[test]
+    fn every_crowd_is_painted_at_any_time() {
+        for crowd in [Crowd::Empty, Crowd::Normal, Crowd::Full] {
+            for seconds in [0.0, 0.7, 3.3, 11.9] {
+                let picture = scene(&WORLD, stage(crowd), seconds);
+                let holes = picture.pixels().iter().filter(|p| **p >> 24 != 255);
+                assert_eq!(holes.count(), 0, "{crowd:?} after {seconds} s");
+            }
+        }
+    }
+
+    #[test]
+    fn the_monster_lives_and_dies_inside_the_canvas() {
+        for n in 0..40 {
+            let t = n as f32 * 0.1;
+            for (beaten, fought) in [(None, false), (None, true), (Some(t), false)] {
+                let mut c = Canvas::new(80, 60);
+                let monster = Monster {
+                    age: t,
+                    beaten,
+                    fought,
+                };
+                WORLD.paint_monster(&mut c, &monster, 40, 56, t);
+                if beaten.is_none() && t > 1.0 {
+                    assert!(c.pixels().iter().filter(|p| **p >> 24 == 255).count() > 700);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_night_covers_a_window_of_any_size() {
+        for (w, h) in [(640, 360), (960, 540), (700, 420), (480, 300), (300, 200)] {
+            let mut c = Canvas::new(w, h);
+            let at = Rect::new((w - WIDTH) / 2, (h - HEIGHT) / 2, WIDTH, HEIGHT);
+            WORLD.paint_around(&mut c, at);
+            let holes = c.pixels().iter().filter(|p| **p >> 24 != 255).count();
+            assert_eq!(holes, 0, "{w}x{h}");
+        }
+    }
+
+    #[test]
+    fn words_are_said_in_both_languages() {
+        for lang in [Lang::Ru, Lang::En] {
+            let w = WORLD.words(lang);
+            let outcomes = [
+                Outcome::Done,
+                Outcome::Failed,
+                Outcome::Limit,
+                Outcome::Stopped,
+                Outcome::Vanished,
+            ];
+            let all = Role::ALL
+                .map(|r| w.role(r))
+                .into_iter()
+                .chain(Action::ALL.map(|a| w.action(a)))
+                .chain(outcomes.map(|o| w.outcome(o)))
+                .chain([
+                    w.world,
+                    w.lead,
+                    w.projects,
+                    w.everything,
+                    w.working,
+                    w.finished,
+                    w.losses,
+                    w.time,
+                    w.tokens,
+                    w.level,
+                    w.history,
+                    w.asking,
+                    w.quiet,
+                ]);
+            for text in all {
+                assert!(
+                    !text.trim().is_empty() && !text.contains('?'),
+                    "{lang:?}: {text:?}"
+                );
+            }
+            assert!(Role::ALL.iter().all(|r| w.role(*r).chars().count() <= 14));
+        }
+    }
+
+    #[test]
+    fn eyes_stay_visible_under_every_hat() {
+        for figure in [Figure::Lead]
+            .into_iter()
+            .chain(Role::ALL.map(Figure::Worker))
+        {
+            let Some(hat) = WORLD.outfit(figure).hat else {
+                continue;
+            };
+            for (dy, row) in hat.rows.iter().enumerate() {
+                for (dx, ch) in row.chars().enumerate() {
+                    // The anchor is column 7, row 2 of the body.
+                    let (x, y) = (7 + hat.at.0 + dx as i32, 2 + hat.at.1 + dy as i32);
+                    let on_eye =
+                        (4..8).contains(&y) && ((5..8).contains(&x) || (9..12).contains(&x));
+                    assert!(!on_eye || ch == '.', "{figure:?} covers an eye at {x}, {y}");
+                }
+            }
+        }
     }
 }

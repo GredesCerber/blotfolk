@@ -2,10 +2,10 @@
 
 use std::path::Path;
 
+use guild_dnd::Dnd;
 use guild_gfx::canvas::Rect;
 use guild_gfx::export::save_png;
 use guild_kit::preview::{Crowd, scene, stage, wardrobe};
-use guild_dnd::Dnd;
 
 fn main() -> std::io::Result<()> {
     let folder = std::env::args().nth(1).unwrap_or(".".into());
