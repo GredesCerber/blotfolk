@@ -116,12 +116,14 @@ impl Sessions {
         }
     }
 
-    /// Live chats; when two processes share one, the later change wins.
+    /// Live chats; when two processes share one, the one that waits for its person wins,
+    /// then the later change.
     pub fn live(&self) -> BTreeMap<ChatId, Session> {
         let mut out: BTreeMap<ChatId, Session> = BTreeMap::new();
         for session in self.files.values().filter_map(|(_, s)| s.as_ref()) {
             let id = ChatId::of(&session.uuid);
-            if out.get(&id).is_none_or(|s| s.since <= session.since) {
+            let rank = |s: &Session| (s.state == ChatState::Asking, s.since);
+            if out.get(&id).is_none_or(|s| rank(s) <= rank(session)) {
                 out.insert(id, session.clone());
             }
         }

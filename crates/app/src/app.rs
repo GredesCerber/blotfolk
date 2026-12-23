@@ -241,6 +241,7 @@ pub struct App {
     pub card_left: bool,
     pub history_scroll: i32,
     pub projects_scroll: i32,
+    pub board_scroll: i32,
     pub now: Millis,
     /// Local time zone.
     pub offset: Millis,
@@ -257,6 +258,10 @@ pub struct App {
     pub mouse: Option<(i32, i32)>,
     pub reading: Option<Reading>,
     pub task: TaskForm,
+    /// The task handed over last: it can be taken back into the form.
+    pub sent: Option<TaskForm>,
+    /// The chat the key for waiting chats opened last.
+    visited: Option<ChatId>,
     /// A short message at the bottom and the seconds it has left.
     pub notice: Option<(String, f32)>,
     worlds: [&'static dyn World; 2],
@@ -288,6 +293,7 @@ impl App {
             card_left: false,
             history_scroll: 0,
             projects_scroll: 0,
+            board_scroll: 0,
             now,
             offset,
             backlog: 0,
@@ -298,6 +304,8 @@ impl App {
             mouse: None,
             reading: None,
             task: TaskForm::default(),
+            sent: None,
+            visited: None,
             notice: None,
             worlds: [&OFFICE, &DND],
             painters: [None, None],
@@ -447,7 +455,9 @@ impl App {
                     reading.scroll = (reading.scroll + step).max(0);
                     return None;
                 }
-                if self.panel == Panel::History
+                if self.panel == Panel::Board {
+                    self.board_scroll = (self.board_scroll + step).max(0);
+                } else if self.panel == Panel::History
                     && self.mouse.is_some_and(|(x, _)| x >= ui::SIDE_WIDTH)
                 {
                     self.history_scroll = (self.history_scroll + step).max(0);
@@ -540,6 +550,11 @@ impl App {
                     .field
                     .click(first + line, x - area.x, ui::FIELD_WIDTH);
             }
+            Command::Restore => {
+                if let Some(sent) = self.sent.take() {
+                    self.task = sent;
+                }
+            }
             Command::SendTask => return self.send_task(),
             Command::History => {
                 self.panel = match self.panel {
@@ -558,9 +573,23 @@ impl App {
                 return self.leave(Target::Chat(door.unwrap_or_default()));
             }
             Command::NextWaiting => {
-                let first = self.guild.waiting().first().map(|c| c.id);
-                if let Some(id) = first {
-                    return self.command(Command::OpenChat(id), x);
+                // One after another; those in foreign terminals cannot be opened.
+                let ids: Vec<ChatId> = self
+                    .guild
+                    .waiting()
+                    .iter()
+                    .filter(|c| !matches!(c.at.door, Door::Terminal | Door::Closed))
+                    .map(|c| c.id)
+                    .collect();
+                let last = ids.iter().position(|id| Some(*id) == self.visited);
+                let next = last.map_or(0, |n| (n + 1) % ids.len());
+                match ids.get(next) {
+                    Some(id) => {
+                        self.visited = Some(*id);
+                        return self.command(Command::OpenChat(*id), x);
+                    }
+                    None if self.guild.waiting().is_empty() => {}
+                    None => self.say(labels(self.lang).in_terminal),
                 }
             }
             Command::Read(who) => {
@@ -662,13 +691,15 @@ impl App {
             Some(kind) => format!("{} `{kind}`:\n\n{words}", labels(self.lang).delegate),
             None => words.to_string(),
         };
-        let request = self.leave(Target::NewChat { folder, text });
-        if request.is_some() {
-            // The text lives in Claude now.
-            self.task = TaskForm::default();
+        self.leave(Target::NewChat { folder, text })
+    }
+
+    /// Something was opened outside. Only now a task that was handed over leaves the form.
+    pub fn opened(&mut self, target: &Target) {
+        if matches!(target, Target::NewChat { .. }) {
+            self.sent = Some(std::mem::take(&mut self.task));
             self.panel = Panel::None;
         }
-        request
     }
 
     /// The form with a made-up task, for pictures.
@@ -776,7 +807,10 @@ impl App {
     pub fn is_clickable(&self, x: i32, y: i32) -> bool {
         match self.hits.iter().rev().find(|h| h.area.contains(x, y)) {
             Some(hit) => hit.command != Command::Nothing,
-            None => self.actor_under(x, y).is_some() || self.is_wall_board(x, y),
+            None => {
+                let hand = raised_hand_at(self.view().1, x - self.scene.x, y - self.scene.y);
+                hand.is_some() || self.actor_under(x, y).is_some() || self.is_wall_board(x, y)
+            }
         }
     }
 
@@ -845,6 +879,7 @@ impl App {
         // The panels know how far their lists go.
         self.projects_scroll = drawn.projects_scroll;
         self.history_scroll = drawn.history_scroll;
+        self.board_scroll = drawn.board_scroll;
         if let Some(reading) = &mut self.reading {
             reading.scroll = drawn.reading_scroll;
         }

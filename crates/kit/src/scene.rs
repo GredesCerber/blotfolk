@@ -191,15 +191,17 @@ fn hat_height(world: &dyn World, figure: Figure) -> i32 {
 
 /// The chat whose raised hand (the bubble that calls its person) is at this point.
 pub fn raised_hand_at(stage: &Stage, x: i32, y: i32) -> Option<ChatId> {
-    stage.actors.iter().filter(|a| a.asking).find_map(|a| {
+    let near = |a: &&Actor| {
         let (ax, ay) = spot_of(a);
         // Generous: the bubble hops, and hats differ in height.
-        let hit = Rect::new(ax - 9, ay - 52, 19, 26).contains(x, y);
-        match a.id {
-            ActorId::Lead(id) if hit => Some(id),
-            _ => None,
-        }
-    })
+        Rect::new(ax - 9, ay - 52, 19, 26).contains(x, y)
+    };
+    let hands = stage.actors.iter().filter(|a| a.asking).filter(near);
+    let nearest = hands.min_by_key(|a| (spot_of(a).0 - x).abs())?;
+    match nearest.id {
+        ActorId::Lead(id) => Some(id),
+        ActorId::Worker(_) => None,
+    }
 }
 
 /// The actor at a point of the scene, the front one first.

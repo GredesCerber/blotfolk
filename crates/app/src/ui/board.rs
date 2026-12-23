@@ -83,20 +83,20 @@ fn column(
         ui.c.text_center(r.x + r.w / 2, y + 14, empty, ink.dim);
         return;
     }
-    let room = ((r.bottom() - y - 2) / (CARD + 3)).max(1) as usize;
-    // The last place tells how many did not fit.
-    let shown = if list.len() > room {
-        room - 1
-    } else {
-        list.len()
-    };
-    for chat in &list[..shown] {
-        card(ui, app, Rect::new(r.x + 3, y, r.w - 6, CARD), chat);
-        y += CARD + 3;
-    }
-    if shown < list.len() {
-        let more = format!("+{}", list.len() - shown);
-        ui.c.text_center(r.x + r.w / 2, y + 6, &more, ink.dim);
+    // Long columns are scrolled together; each stops at its own end.
+    let page = Rect::new(r.x + 3, y, r.w - 6, r.bottom() - y - 2);
+    let height = (CARD + 3) * list.len() as i32;
+    let scroll = app.board_scroll.min((height - page.h).max(0));
+    ui.board_scroll = ui.board_scroll.max(scroll);
+    for (n, chat) in list.iter().enumerate() {
+        let area = Rect::new(page.x, y + (CARD + 3) * n as i32 - scroll, page.w, CARD);
+        if area.y >= page.y && area.bottom() <= page.bottom() {
+            card(ui, app, area, chat);
+        } else {
+            // A part of a card is shown, but cannot be clicked.
+            let part = area.intersect(&page);
+            ui.c.fill(part, ink.raised);
+        }
     }
 }
 

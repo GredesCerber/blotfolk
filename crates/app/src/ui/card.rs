@@ -53,6 +53,7 @@ fn sheet(ui: &mut Ui, most: Rect, draw: impl Fn(&mut Ui, Rect) -> i32) {
         projects_scroll: 0,
         history_scroll: 0,
         reading_scroll: 0,
+        board_scroll: 0,
     };
     let bottom = draw(&mut blind, most);
     let r = Rect {

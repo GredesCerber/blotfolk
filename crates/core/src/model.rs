@@ -360,7 +360,8 @@ impl Guild {
         chats.sort_by_key(|c| (-c.seen, c.id));
         let mut out: Vec<(Arc<str>, Arc<str>)> = Vec::new();
         for c in chats {
-            if c.project.as_ref() != "?" && !out.iter().any(|(name, _)| *name == c.project) {
+            let known = !c.at.folder.is_empty() && c.project.as_ref() != "?";
+            if known && !out.iter().any(|(name, _)| *name == c.project) {
                 out.push((c.project.clone(), c.at.folder.clone()));
             }
         }

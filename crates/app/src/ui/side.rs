@@ -133,6 +133,12 @@ fn waiting(ui: &mut Ui, app: &App, r: Rect) -> Rect {
     ui.c.rect(r.x + 3, r.y + 3, 2, h - 2, ink.warn);
     let title = format!("{}: {}", label.waits, chats.len());
     ui.c.text(r.x + 9, r.y + 5, &title, ink.warn);
+    if shown < chats.len() {
+        // The board has room for all of them.
+        let more = Rect::new(r.right() - 34, r.y + 4, 28, 13);
+        let text = format!("+{}", chats.len() - shown);
+        ui.button(more, &text, false, Command::Board);
+    }
     for (i, chat) in chats.iter().take(shown).enumerate() {
         let row = Rect::new(
             r.x + 5,
@@ -259,6 +265,7 @@ fn row(
             projects_scroll: 0,
             history_scroll: 0,
             reading_scroll: 0,
+            board_scroll: 0,
         };
         let local = Rect::new(area.x - seen.x, area.y - seen.y, area.w, area.h);
         if let Some(face) = face {

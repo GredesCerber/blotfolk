@@ -384,6 +384,14 @@ pub fn past(start: Millis, lang: Lang) -> Vec<Event> {
             },
         ));
     }
+    for (n, chat) in CHATS.iter().enumerate() {
+        let place = Box::new(Whereabouts {
+            folder: format!("C:\\demo\\{}", chat.project).into(),
+            ..Whereabouts::default()
+        });
+        let chat = chat_id(n);
+        out.push(Event::new(first, EventKind::ChatAt { chat, place }));
+    }
     for (n, (minutes, which, slow)) in EARLIER.iter().enumerate() {
         let id = AgentId::of(&format!("demo-past-{n}"));
         let at = start - minutes * 60 * SECOND;

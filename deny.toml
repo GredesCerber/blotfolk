@@ -12,7 +12,8 @@ yanked = "deny"
 
 [licenses]
 confidence-threshold = 0.93
-allow = ["MIT", "Apache-2.0", "BSD-3-Clause", "ISC", "Unicode-3.0", "Zlib"]
+# BSL-1.0 (Boost) is permissive too; the clipboard crates of Windows use it.
+allow = ["MIT", "Apache-2.0", "BSD-3-Clause", "BSL-1.0", "ISC", "Unicode-3.0", "Zlib"]
 
 [bans]
 multiple-versions = "warn"

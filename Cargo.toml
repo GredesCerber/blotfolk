@@ -26,6 +26,7 @@ softbuffer = { version = "0.4", default-features = false }
 sys-locale = "0.3"
 tempfile = "3"
 windows-sys = { version = "0.61", features = [
+    "Win32_Storage_FileSystem",
     "Win32_System_Console",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",

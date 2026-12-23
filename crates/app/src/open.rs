@@ -78,8 +78,9 @@ fn attach(id: &str) -> Result<(), String> {
     if !is_session_id(id) {
         return Err("bad session id".to_string());
     }
-    let mut command = std::process::Command::new("claude");
-    command.args(["attach", id]);
+    // Through the command processor: Claude Code is an exe or, from npm, a script.
+    let mut command = std::process::Command::new("cmd.exe");
+    command.args(["/c", "claude", "attach", id]);
     new_console(&mut command);
     command.spawn().map(drop).map_err(|e| e.to_string())
 }
@@ -144,6 +145,32 @@ fn address(address: &str) -> Result<(), String> {
 #[cfg(not(windows))]
 fn address(_: &str) -> Result<(), String> {
     Err("not supported on this system".to_string())
+}
+
+/// The path is on a disk of this computer, not on a network drive.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+pub fn is_on_local_disk(path: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
+    // Values of the Windows headers.
+    const REMOVABLE: u32 = 2;
+    const FIXED: u32 = 3;
+    let Some(Component::Prefix(prefix)) = path.components().next() else {
+        return false;
+    };
+    let Prefix::Disk(letter) = prefix.kind() else {
+        return false;
+    };
+    let root = [u16::from(letter), u16::from(b':'), u16::from(b'\\'), 0];
+    // SAFETY: the string ends with a zero and lives until the call returns.
+    let kind = unsafe { GetDriveTypeW(root.as_ptr()) };
+    matches!(kind, REMOVABLE | FIXED)
+}
+
+#[cfg(not(windows))]
+pub fn is_on_local_disk(_: &Path) -> bool {
+    true
 }
 
 #[cfg(test)]

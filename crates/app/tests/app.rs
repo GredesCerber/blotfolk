@@ -346,6 +346,44 @@ fn a_chat_in_a_terminal_is_explained_not_opened() {
 }
 
 #[test]
+fn the_key_goes_round_all_chats_that_can_be_opened() {
+    let door = |n: u64| Door::App(format!("local_{n:08}-89ab-cdef-0123-456789abcdef").into());
+    let (mut show, _) = waiting_show(Door::Terminal);
+    let mut events = Vec::new();
+    for n in 1..=5 {
+        let chat = ChatId(100 + n);
+        let place = Box::new(Whereabouts {
+            door: door(n),
+            ..Whereabouts::default()
+        });
+        let at = show.now + n as Millis;
+        events.push(Event::new(at, EventKind::ChatAt { chat, place }));
+        let state = ChatState::Asking;
+        events.push(Event::new(at, EventKind::ChatState { chat, state }));
+    }
+    show.app.begin(&events);
+    show.draw();
+    let mut seen = Vec::new();
+    for _ in 0..6 {
+        match show.key(Key::Waiting) {
+            Some(Request::Open(Target::Chat(d))) => seen.push(d),
+            other => panic!("{other:?}"),
+        }
+    }
+    assert_eq!(seen[..5], [door(1), door(2), door(3), door(4), door(5)]);
+    assert_eq!(seen[5], door(1));
+    // All of them can be reached on the board.
+    show.key(Key::Board);
+    show.app.input(Input::Move(300, 200));
+    for _ in 0..20 {
+        show.app.input(Input::Wheel(-3.0));
+    }
+    show.draw();
+    let last = show.app.places(&Command::OpenChat(ChatId(105)));
+    assert!(last.iter().any(|r| r.x > 150), "{last:?}");
+}
+
+#[test]
 fn a_result_is_read_and_its_links_are_opened() {
     let mut show = Show::at(60, Lang::En);
     show.app.mode = Mode::Live;
@@ -355,7 +393,8 @@ fn a_result_is_read_and_its_links_are_opened() {
     let button = show.app.places(&Command::Read(Who::Agent(agent)));
     let request = show.click(button[0].x + 5, button[0].y + 5);
     let who = Who::Agent(agent);
-    assert_eq!(request, Some(Request::Order(Order::Said(who, "".into()))));
+    let folder = "C:\\demo\\tea-shop".into();
+    assert_eq!(request, Some(Request::Order(Order::Said(who, folder))));
     let long = format!("See https://example.org/x\n{}", "word \n".repeat(200));
     show.app.read(who, Some(Report::new(&long, "")));
     show.draw();
@@ -406,12 +445,17 @@ fn a_task_is_written_and_goes_to_claude() {
     let send = show.app.places(&Command::SendTask);
     let request = show.click(send[0].x + 3, send[0].y + 3);
     let text = "Give this to the subagent `scout`:\n\nHello, хлеб!\n2".to_string();
-    assert_eq!(
-        request,
-        Some(Request::Open(Target::NewChat { folder, text }))
-    );
+    let target = Target::NewChat { folder, text };
+    assert_eq!(request, Some(Request::Open(target.clone())));
+    // Only when Claude has really opened the text leaves the form.
+    assert_eq!(show.app.task.field.text(), "Hello, хлеб!\n2");
+    show.app.opened(&target);
     assert_eq!(show.app.panel, Panel::None);
-    assert!(show.app.task.field.is_blank(), "nothing is kept");
+    assert!(show.app.task.field.is_blank());
+    show.key(Key::NewTask);
+    let back = show.app.places(&Command::Restore);
+    show.click(back[0].x + 3, back[0].y + 3);
+    assert_eq!(show.app.task.field.text(), "Hello, хлеб!\n2");
 }
 
 #[test]

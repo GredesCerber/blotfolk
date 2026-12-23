@@ -36,6 +36,10 @@ pub struct Report {
 }
 
 const MOST_LINKS: usize = 10;
+const LONGEST_URL: usize = 2_048;
+const MOST_OF_HOST: usize = 30;
+/// Words looked up on the disk at most.
+const MOST_LOOKS: usize = 300;
 
 impl Report {
     /// Looks for links and for files that exist, relative ones in `folder`.
@@ -165,42 +169,69 @@ fn wrap(text: &str, width: i32, tone: Tone, next: &str, out: &mut Vec<(Tone, Str
     out.push((tone, line));
 }
 
+/// Addresses in the text. The text may come from anywhere, so odd ones are left out.
 fn urls(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for (at, _) in text.match_indices("https://") {
-        let end = |c: char| c.is_whitespace() || "<>\"'`)]}|\\*".contains(c) || c.is_control();
-        let url = text[at..].split(end).next().unwrap_or_default();
-        let url = url.trim_end_matches(['.', ',', ';', ':', '!', '?']);
-        if url.len() > "https://a.b".len() && !out.iter().any(|u| u == url) {
+    let end = |c: char| c.is_whitespace() || "<>\"'`)]}|\\*".contains(c) || c.is_control();
+    let mut rest = text;
+    while let Some(at) = rest.find("https://") {
+        rest = &rest[at..];
+        let len = rest.find(end).unwrap_or(rest.len());
+        let url = rest[..len].trim_end_matches(['.', ',', ';', ':', '!', '?']);
+        if url.len() <= LONGEST_URL && host_of(url).is_some() && !out.iter().any(|u| u == url) {
             out.push(url.to_string());
         }
+        if out.len() == MOST_LINKS {
+            break;
+        }
+        rest = &rest[len.max("https://".len())..];
     }
     out
 }
 
-/// A short name of an address: `PR owner/repo#12` or the site and the last part.
+/// The site of an address. `None` for anything that could pretend to be another site: a
+/// name before `@`, letters that only look Latin, percent signs.
+fn host_of(url: &str) -> Option<&str> {
+    let rest = url.strip_prefix("https://")?;
+    let host = rest.split(['/', '?', '#', '\\']).next()?;
+    let plain = |b: u8| b.is_ascii_alphanumeric() || b"-.:".contains(&b);
+    (host.contains('.') && !host.starts_with('.') && host.bytes().all(plain)).then_some(host)
+}
+
+/// A short, true name of an address: `PR owner/repo#12` or the site and the last part.
 fn name_of(url: &str) -> String {
-    let rest = url.trim_start_matches("https://");
-    let parts: Vec<&str> = rest
-        .split(['/', '#', '?'])
-        .filter(|p| !p.is_empty())
-        .collect();
-    match parts[..] {
-        ["github.com", _, repo, "pull", n, ..] => format!("PR {repo}#{n}"),
-        ["github.com", _, repo, "issues", n, ..] => format!("{repo}#{n}"),
-        ["github.com", _, repo, "commit", id, ..] => {
-            format!("{repo} {}", id.chars().take(7).collect::<String>())
+    let host = host_of(url).unwrap_or_default();
+    let rest = &url["https://".len() + host.len()..];
+    let path = rest.split(['?', '#']).next().unwrap_or_default();
+    let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
+    // `..` would lead somewhere else than the name says.
+    let honest = parts
+        .iter()
+        .all(|p| *p != "." && *p != ".." && !p.contains(['%', '\\']));
+    let number = |n: &str| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
+    if host == "github.com" && honest {
+        match parts[..] {
+            [owner, repo, "pull", n, ..] if number(n) => return format!("PR {owner}/{repo}#{n}"),
+            [owner, repo, "issues", n, ..] if number(n) => return format!("{owner}/{repo}#{n}"),
+            _ => {}
         }
-        [site, .., last] => format!("{site} … {last}"),
-        [site] => site.to_string(),
-        [] => rest.to_string(),
+    }
+    // The end of a long name is the part that counts.
+    let site = match host.char_indices().rev().nth(MOST_OF_HOST) {
+        Some((at, _)) => format!("…{}", &host[at + 1..]),
+        None => host.to_string(),
+    };
+    match parts.last() {
+        Some(last) if honest => format!("{site} … {last}"),
+        _ => site,
     }
 }
 
 fn paths(text: &str, folder: &str) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = Vec::new();
     let edge = |c: char| c.is_whitespace() || "`\"'()[]<>|*,;".contains(c);
-    for word in text.split(edge) {
+    let words = text.split(edge).filter(|w| could_be_path(w));
+    for word in words.take(MOST_LOOKS) {
         let word = word.trim_end_matches(['.', ':', '!', '?']);
         if let Some(path) = existing(word, folder)
             && !out.contains(&path)
@@ -214,12 +245,14 @@ fn paths(text: &str, folder: &str) -> Vec<PathBuf> {
     out
 }
 
+fn could_be_path(word: &str) -> bool {
+    // Two slashes at the start mean another computer: never touch the network.
+    word.len() >= 4 && word.contains(['/', '\\']) && !word.contains("://") && !is_remote(word)
+}
+
 /// The path a word names, if there is such a file on this computer.
 fn existing(word: &str, folder: &str) -> Option<PathBuf> {
-    let has_slash = word.contains(['/', '\\']);
-    // Two slashes at the start mean another computer: never touch the network.
-    if word.len() < 4 || !has_slash || word.contains("://") || is_remote(word) || is_remote(folder)
-    {
+    if !could_be_path(word) || is_remote(folder) {
         return None;
     }
     let word = word.replace("%20", " ");
@@ -241,7 +274,14 @@ fn existing(word: &str, folder: &str) -> Option<PathBuf> {
     };
     // One look for the name, with everything like `..` resolved.
     let full = std::path::absolute(&full).ok()?;
-    (!is_remote(&full.to_string_lossy()) && full.exists()).then_some(full)
+    (crate::open::is_on_local_disk(&full) && is_plainly_there(&full)).then_some(full)
+}
+
+/// It exists, and no part of the way is a link that could lead to another computer.
+fn is_plainly_there(path: &Path) -> bool {
+    path.ancestors()
+        .filter(|p| p.parent().is_some())
+        .all(|p| std::fs::symlink_metadata(p).is_ok_and(|m| !m.file_type().is_symlink()))
 }
 
 fn is_remote(path: &str) -> bool {
@@ -259,10 +299,57 @@ mod tests {
             and http://plain.example/x or file:///c:/x";
         let report = Report::new(text, "");
         let labels: Vec<&str> = report.links.iter().map(Link::label).collect();
-        assert_eq!(labels, ["PR bakery#12", "example.org … b"]);
+        assert_eq!(labels, ["PR ann/bakery#12", "example.org … b"]);
         assert!(report.links.iter().all(
             |l| matches!(l, Link::Web { url, .. } if url.starts_with("https://") && !url.ends_with('.'))
         ));
+    }
+
+    #[test]
+    fn names_of_links_tell_the_truth() {
+        let name = |url: &str| {
+            let report = Report::new(url, "");
+            report.links.first().map(|l| l.label().to_string())
+        };
+        let same = |url: &str, label: &str| assert_eq!(name(url).as_deref(), Some(label), "{url}");
+        same("https://github.com/a/b/pull/12/files", "PR a/b#12");
+        same(
+            "https://github.com/a/b/pull/12/../../../../login",
+            "github.com",
+        );
+        same("https://github.com/a/b/pull/12/%2e%2e/x", "github.com");
+        same("https://github.com?a/b/pull/1", "github.com");
+        same(
+            "https://github.com.evil.example/a/b/pull/1",
+            "github.com.evil.example … 1",
+        );
+        let long = format!(
+            "https://github.com-{}.evil.example/x",
+            "pull-request-".repeat(6)
+        );
+        assert!(name(&long).is_some_and(|n| n.contains(".evil.example … x")));
+        for bad in [
+            "https://github.com@evil.example/a/b/pull/1",
+            "https://g\u{456}thub.com/a/b/pull/1",
+            "https://%67ithub.com/x",
+            "https://localhost/x",
+            "https://",
+        ] {
+            assert_eq!(name(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn hostile_texts_cost_little() {
+        let began = std::time::Instant::now();
+        let report = Report::new(&"https://".repeat(25_000), "C:/");
+        assert!(report.links.is_empty());
+        let report = Report::new(
+            &"a/b.c ".repeat(30_000),
+            &std::env::temp_dir().to_string_lossy(),
+        );
+        assert!(report.links.is_empty());
+        assert!(began.elapsed().as_secs() < 3);
     }
 
     #[test]

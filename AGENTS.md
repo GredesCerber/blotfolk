@@ -12,7 +12,8 @@ Current goal, plan, decisions and next steps: [docs/STATUS.md](docs/STATUS.md). 
 - **Watching is read only.** The app reads `~/.claude/projects` and `~/.claude/sessions/*.json`. It
   never writes there, never changes Claude settings or hooks, never opens the `*.key` files.
 - **Acting only on a click of the person,** and only through `crates/app/src/open.rs`: the two
-  `claude://` forms built there, `https://` pages, files shown in Explorer. Never start, stop or
+  `claude://` forms built there, `https://` pages, files shown in Explorer, `claude attach <id>`
+  in a terminal of its own for a background session. Never start, stop or
   approve anything else, never answer a permission request, never loosen a permission mode.
 - **No network at all.** No HTTP client, telemetry or update check in the dependency tree.
 - **Privacy.** Prompt, command and file texts are never kept in memory after parsing and never

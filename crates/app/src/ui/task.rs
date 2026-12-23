@@ -14,7 +14,7 @@ const WIDTH: i32 = 380;
 /// Width of the text inside the field.
 pub const FIELD_WIDTH: i32 = WIDTH - 30;
 pub const FIELD_LINE: i32 = 11;
-const FIELD_LINES: usize = 8;
+const FIELD_LINES: usize = 7;
 /// More projects and agent types than this do not help to choose.
 const MOST: usize = 12;
 
@@ -49,7 +49,12 @@ pub fn draw(ui: &mut Ui, app: &App, scene: Rect) {
         on: app.task.project.as_ref() == Some(name),
         command: Command::Project(name.clone()),
     });
-    y = chips(ui, r, y + 12, projects.collect(), 2) + 4;
+    y = chips(ui, r, y + 12, projects.collect(), 2);
+    // Two projects can have the same name: the folder tells which one it is.
+    let chosen = |(name, _): &&(_, _)| app.task.project.as_ref() == Some(name);
+    let folder = folders.iter().find(chosen).map_or("", |(_, f)| f);
+    ui.c.text(r.x + 10, y, &font::fit(folder, r.w - 20), ink.dim);
+    y += 14;
 
     ui.heading(r.x + 10, y, label.who_does);
     let itself = Chip {
@@ -99,6 +104,10 @@ pub fn draw(ui: &mut Ui, app: &App, scene: Rect) {
         ui.c.text(r.x + 10, y, &line, ink.dim);
         y += 11;
     }
+    if field_is_empty(app) && app.sent.is_some() {
+        let back = Rect::new(field.right() - 154, field.bottom() - 20, 150, 16);
+        ui.button(back, label.restore, false, Command::Restore);
+    }
     let send = Rect::new(r.x + 10, r.bottom() - 24, r.w - 20, 18);
     let ready = app.is_task_ready();
     let command = if ready {
@@ -107,6 +116,10 @@ pub fn draw(ui: &mut Ui, app: &App, scene: Rect) {
         Command::Nothing
     };
     ui.button(send, label.send_task, ready, command);
+}
+
+fn field_is_empty(app: &App) -> bool {
+    app.task.field.text().is_empty()
 }
 
 fn text(ui: &mut Ui, app: &App, page: Rect) {

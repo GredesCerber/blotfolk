@@ -50,6 +50,8 @@ pub enum Command {
     /// A click into the text field with this area.
     Field(Rect),
     SendTask,
+    /// Take the task handed over last back into the form.
+    Restore,
     History,
     Filter(Filter),
     Select(ActorId),
@@ -104,11 +106,13 @@ pub(crate) struct Ui<'a> {
     pub projects_scroll: i32,
     pub history_scroll: i32,
     pub reading_scroll: i32,
+    pub board_scroll: i32,
 }
 
 /// What the panels give back: places to click and scroll positions within bounds.
 pub struct Drawn {
     pub hits: Vec<Hit>,
+    pub board_scroll: i32,
     pub projects_scroll: i32,
     pub history_scroll: i32,
     pub reading_scroll: i32,
@@ -190,6 +194,7 @@ pub fn draw(c: &mut Canvas, app: &App) -> Drawn {
         projects_scroll: 0,
         history_scroll: app.history_scroll,
         reading_scroll: 0,
+        board_scroll: 0,
     };
     let scene = scene_area(w, h);
     top::draw(&mut ui, app, Rect::new(0, 0, w, TOP_HEIGHT));
@@ -223,6 +228,7 @@ pub fn draw(c: &mut Canvas, app: &App) -> Drawn {
         projects_scroll: ui.projects_scroll,
         history_scroll: ui.history_scroll,
         reading_scroll: ui.reading_scroll,
+        board_scroll: ui.board_scroll,
     }
 }
 

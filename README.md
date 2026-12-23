@@ -22,6 +22,10 @@ prototype: it works, and it will change.
 - **New task:** choose the project and who should do it, write the text; Claude opens with
   everything filled in.
 
+| Board | Result | New task |
+| --- | --- | --- |
+| ![Board](docs/images/board.png) | ![Result of an agent](docs/images/result.png) | ![New task](docs/images/task.png) |
+
 ## What you see
 
 - **Who is working and on what.** The bubble over a head is the real current action: reads,

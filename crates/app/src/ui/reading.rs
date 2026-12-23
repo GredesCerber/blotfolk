@@ -6,7 +6,7 @@ use guild_gfx::font;
 
 use super::{Command, READING_WIDTH, Ui, chat_title};
 use crate::app::{App, Reading};
-use crate::report::Tone;
+use crate::report::{Link, Tone};
 use crate::text::labels;
 
 const LINE: i32 = 11;
@@ -42,6 +42,7 @@ pub fn draw(ui: &mut Ui, app: &App, sheet: &Reading, scene: Rect) {
     };
     // Links and files as buttons, in as many rows as they need.
     let mut x = r.x + 9;
+    let mut pointed = None;
     for (n, link) in report.links.iter().enumerate() {
         let text = font::fit(link.label(), 170);
         let bw = font::width(&text) + 12;
@@ -49,7 +50,11 @@ pub fn draw(ui: &mut Ui, app: &App, sheet: &Reading, scene: Rect) {
             x = r.x + 9;
             top += 18;
         }
-        ui.button(Rect::new(x, top, bw, 15), &text, false, Command::Link(n));
+        let area = Rect::new(x, top, bw, 15);
+        ui.button(area, &text, false, Command::Link(n));
+        if ui.hot(area) {
+            pointed = Some(link);
+        }
         x += bw + 4;
     }
     if !report.links.is_empty() {
@@ -75,6 +80,21 @@ pub fn draw(ui: &mut Ui, app: &App, sheet: &Reading, scene: Rect) {
             c.text(0, y, text, color);
         }
     });
+    if let Some(link) = pointed {
+        // Where the click really goes, in full.
+        let target = match link {
+            Link::Web { url, .. } => url.clone(),
+            Link::File { path, .. } => path.display().to_string(),
+        };
+        let line = Rect::new(r.x + 2, r.bottom() - 16, r.w - 4, 14);
+        ui.c.fill(line, ink.border);
+        ui.c.text(
+            line.x + 6,
+            line.y + 1,
+            &font::fit(&target, line.w - 12),
+            ink.accent,
+        );
+    }
     if height > page.h {
         let track = Rect::new(r.right() - 9, page.y, 3, page.h);
         let len = (page.h * page.h / height).max(12);

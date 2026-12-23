@@ -216,11 +216,10 @@ impl Host {
                     feed.order(order);
                 }
             }
-            Some(Request::Open(target)) => {
-                if let Err(problem) = crate::open::open(&target) {
-                    self.app.say(&problem);
-                }
-            }
+            Some(Request::Open(target)) => match crate::open::open(&target) {
+                Ok(()) => self.app.opened(&target),
+                Err(problem) => self.app.say(&problem),
+            },
             None => {}
         }
         // Answer soon, not with the next planned frame.
