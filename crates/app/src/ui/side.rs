@@ -10,7 +10,7 @@ use guild_kit::palette::{banner_color, role_color};
 use super::history::mark;
 use super::{Command, Ui, chat_title};
 use crate::app::App;
-use crate::text::labels;
+use crate::text::{labels, wrap};
 
 const ROW: i32 = 15;
 const CHAT_ROW: i32 = 13;
@@ -37,7 +37,7 @@ pub fn draw(ui: &mut Ui, app: &App, r: Rect) {
             })
             .sum::<i32>();
     // The list takes what it needs, the news get the rest.
-    let whole = Rect::new(r.x + 3, r.y + 18, r.w - 6, r.h - 32);
+    let whole = Rect::new(r.x + 3, r.y + 18, r.w - 6, r.h - 44);
     let least = 18 + 4 * NEWS_ROW;
     let list = Rect {
         h: height.min(whole.h - least),
@@ -104,8 +104,11 @@ pub fn draw(ui: &mut Ui, app: &App, r: Rect) {
     } else {
         ""
     };
-    let line = font::fit(note, r.w - 14);
-    ui.c.text(r.x + 7, r.bottom() - 13, &line, ui.ink.dim);
+    let lines = wrap(note, r.w - 14, 2);
+    let top = r.bottom() - 3 - 11 * lines.len() as i32;
+    for (i, line) in lines.iter().enumerate() {
+        ui.c.text(r.x + 7, top + 11 * i as i32, line, ui.ink.dim);
+    }
 }
 
 /// The last arrivals and ends, newest first.

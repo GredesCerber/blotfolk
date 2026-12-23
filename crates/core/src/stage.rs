@@ -291,7 +291,11 @@ impl Stage {
             on_stage += 1;
             let role = agent.intro.role;
             let banner = guild.banner(&guild.project_of(agent.intro.chat));
-            let place = Place::of(agent.action, role).unwrap_or(Place::home(role));
+            let place = if fights(agent) {
+                Place::Fight
+            } else {
+                Place::of(agent.action, role).unwrap_or(Place::home(role))
+            };
             self.enter(id, Figure::Worker(role), banner, agent.intro.chat, place);
         }
         for a in &mut self.actors {
@@ -328,9 +332,7 @@ impl Stage {
                     if agent.action == Action::Reporting {
                         a.parcel = !a.reported;
                         a.wish(Place::Rest);
-                    } else if agent.in_trouble
-                        && matches!(agent.action, Action::Running | Action::Thinking)
-                    {
+                    } else if fights(agent) {
                         a.wish(Place::Fight);
                     } else if let Some(place) = Place::of(agent.action, role) {
                         a.wish(place);
@@ -612,6 +614,12 @@ impl Stage {
         a.index = index;
         a.walk_to(target);
     }
+}
+
+/// A failed check and the command to repeat it are fought with; reading and repairing
+/// the code happen at the usual places.
+fn fights(agent: &Agent) -> bool {
+    agent.in_trouble && matches!(agent.action, Action::Running | Action::Thinking)
 }
 
 impl Actor {

@@ -4,7 +4,7 @@ use guild_core::event::{Action, AgentId, ChatId, ChatState};
 use guild_core::model::{Agent, Chat, Counters, Deed, Filter};
 use guild_core::stage::{ActorId, Figure};
 use guild_gfx::canvas::{Color, Rect};
-use guild_gfx::font;
+use guild_gfx::{Canvas, font};
 use guild_kit::Words;
 use guild_kit::creature::portrait;
 use guild_kit::emote::draw_icon;
@@ -23,25 +23,41 @@ pub fn draw(ui: &mut Ui, app: &App, scene: Rect) {
     } else {
         scene.right() - WIDTH - 6
     };
-    let r = Rect::new(x, scene.y + 6, WIDTH, scene.h - 12);
+    let most = Rect::new(x, scene.y + 6, WIDTH, scene.h - 12);
     let (guild, _) = app.view();
     match app.selected {
         Some(ActorId::Worker(id)) => {
             if let Some(a) = guild.agents.get(&id) {
-                ui.sheet(r);
-                worker(ui, app, a, r);
-                close(ui, r);
+                sheet(ui, most, |ui, r| worker(ui, app, a, r));
             }
         }
         Some(ActorId::Lead(id)) => {
             if let Some(chat) = guild.chats.get(&id) {
-                ui.sheet(r);
-                lead(ui, app, chat, r);
-                close(ui, r);
+                sheet(ui, most, |ui, r| lead(ui, app, chat, r));
             }
         }
         None => {}
     }
+}
+
+/// Draws a card as high as its content: once for nothing to learn the height, and then
+/// for real. `draw` returns the y below the last line.
+fn sheet(ui: &mut Ui, most: Rect, draw: impl Fn(&mut Ui, Rect) -> i32) {
+    let mut nowhere = Canvas::new(1, 1);
+    let mut blind = Ui {
+        c: &mut nowhere,
+        ink: ui.ink,
+        mouse: None,
+        hits: Vec::new(),
+    };
+    let bottom = draw(&mut blind, most);
+    let r = Rect {
+        h: (bottom + 6 - most.y).clamp(80, most.h),
+        ..most
+    };
+    ui.sheet(r);
+    draw(ui, r);
+    close(ui, r);
 }
 
 fn close(ui: &mut Ui, r: Rect) {
@@ -65,7 +81,6 @@ fn head(
     let outfit = app.theme().outfit(figure);
     portrait(
         ui.c,
-        figure,
         &outfit,
         frame.x + 3,
         frame.y + 4,
@@ -90,7 +105,7 @@ fn rule(ui: &mut Ui, r: Rect, y: i32) -> i32 {
     y + 7
 }
 
-fn worker(ui: &mut Ui, app: &App, a: &Agent, r: Rect) {
+fn worker(ui: &mut Ui, app: &App, a: &Agent, r: Rect) -> i32 {
     let words = app.theme().words(app.lang);
     let label = labels(app.lang);
     let ink = ui.ink;
@@ -144,12 +159,15 @@ fn worker(ui: &mut Ui, app: &App, a: &Agent, r: Rect) {
     y = rule(ui, r, y);
     y = tally(ui, a, r, y);
 
-    let bottom = r.bottom() - if a.is_working() { 6 } else { 26 };
-    log(ui, app, a, Rect::new(r.x, y, r.w, bottom - y), label);
-    if !a.is_working() && app.replay.is_none() {
-        let b = Rect::new(r.x + 8, r.bottom() - 23, r.w - 16, 17);
+    let button = !a.is_working() && app.replay.is_none();
+    let bottom = r.bottom() - if button { 26 } else { 6 };
+    y = log(ui, app, a, Rect::new(r.x, y, r.w, bottom - y), label);
+    if button {
+        let b = Rect::new(r.x + 8, y + 3, r.w - 16, 17);
         ui.button(b, label.watch_again, true, Command::Replay(a.id));
+        y += 20;
     }
+    y
 }
 
 fn state(ui: &mut Ui, words: &Words, label: &Labels, a: &Agent, r: Rect, y: i32) -> i32 {
@@ -188,9 +206,10 @@ fn tally(ui: &mut Ui, a: &Agent, r: Rect, y: i32) -> i32 {
     if x > r.x + 8 { y + 15 } else { y }
 }
 
-fn log(ui: &mut Ui, app: &App, a: &Agent, r: Rect, label: &Labels) {
+/// The last actions; returns the y below them.
+fn log(ui: &mut Ui, app: &App, a: &Agent, r: Rect, label: &Labels) -> i32 {
     if r.h < 24 || a.log.is_empty() {
-        return;
+        return r.y;
     }
     let words = app.theme().words(app.lang);
     ui.heading(r.x + 8, r.y, label.recent);
@@ -218,9 +237,10 @@ fn log(ui: &mut Ui, app: &App, a: &Agent, r: Rect, label: &Labels) {
             ui.c.text_right(r.right() - 8, y, &tool, ui.ink.dim);
         }
     }
+    r.y + 13 + 11 * groups.len().min(rows) as i32
 }
 
-fn lead(ui: &mut Ui, app: &App, chat: &Chat, r: Rect) {
+fn lead(ui: &mut Ui, app: &App, chat: &Chat, r: Rect) -> i32 {
     let words = app.theme().words(app.lang);
     let label = labels(app.lang);
     let ink = ui.ink;
@@ -255,15 +275,18 @@ fn lead(ui: &mut Ui, app: &App, chat: &Chat, r: Rect) {
     y = rule(ui, r, y);
     ui.heading(r.x + 8, y, label.team);
     y += 13;
-    members(ui, app, chat.id, Rect::new(r.x, y, r.w, r.bottom() - 6 - y));
+    let left = Rect::new(r.x, y, r.w, r.bottom() - 6 - y);
+    y + members(ui, app, chat.id, left)
 }
 
-fn members(ui: &mut Ui, app: &App, chat: ChatId, r: Rect) {
+/// Agents of a chat; returns the height of the list.
+fn members(ui: &mut Ui, app: &App, chat: ChatId, r: Rect) -> i32 {
     let (guild, _) = app.view();
     let filter = Filter::Chat(chat);
     let mut team: Vec<&Agent> = guild.visible(&filter, app.since()).collect();
     team.sort_by_key(|a| (!a.is_working(), -a.started, a.id));
-    for (i, a) in team.iter().take((r.h / 13).max(0) as usize).enumerate() {
+    team.truncate((r.h / 13).max(0) as usize);
+    for (i, a) in team.iter().enumerate() {
         let id: AgentId = a.id;
         let row = Rect::new(r.x + 5, r.y + 13 * i as i32, r.w - 10, 12);
         if ui.hot(row) {
@@ -281,4 +304,5 @@ fn members(ui: &mut Ui, app: &App, chat: ChatId, r: Rect) {
         ui.c.text_right(row.right() - 3, row.y, sign, color);
         ui.hit(row, Command::Select(ActorId::Worker(id)));
     }
+    13 * team.len() as i32
 }

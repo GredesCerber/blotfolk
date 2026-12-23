@@ -141,7 +141,7 @@ pub fn wardrobe(world: &'static dyn World) -> Canvas {
             creature::draw(&mut c, &mut scratch, &a, &outfit, held, 0.4, (x, y));
         }
         let x = 40 * columns - 20;
-        creature::portrait(&mut c, *figure, &outfit, x, y - 22, banner_color(row));
+        creature::portrait(&mut c, &outfit, x, y - 22, banner_color(row));
         let words = world.words(Lang::En);
         let name = match figure {
             Figure::Lead => words.lead,

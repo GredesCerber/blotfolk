@@ -11,8 +11,8 @@ pub static RU: Words = Words {
         "Советник",
         "Ревизор",
         "Наладчик",
-        "Разработчик",
-        "Планировщик",
+        "Кодер",
+        "Плановик",
         "Стажёр",
     ],
     lead: "Шеф",
@@ -48,14 +48,7 @@ pub static RU: Words = Words {
 pub static EN: Words = Words {
     world: "Office",
     roles: [
-        "Scout",
-        "Analyst",
-        "Advisor",
-        "Auditor",
-        "Technician",
-        "Developer",
-        "Planner",
-        "Temp",
+        "Scout", "Analyst", "Advisor", "Auditor", "Fixer", "Coder", "Planner", "Temp",
     ],
     lead: "Boss",
     actions: [

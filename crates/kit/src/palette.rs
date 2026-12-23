@@ -26,7 +26,7 @@ pub fn role_color(role: Role) -> Color {
 
 pub fn figure_color(figure: Figure) -> Color {
     match figure {
-        Figure::Lead => rgb(0xF1E3C6),
+        Figure::Lead => rgb(0xF0C79C),
         Figure::Worker(role) => role_color(role),
     }
 }

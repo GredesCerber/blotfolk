@@ -334,6 +334,9 @@ impl Canvas {
     pub fn blit_opaque(&mut self, src: &Canvas, x: i32, y: i32) {
         let (x, y) = (x + self.origin.0, y + self.origin.1);
         let seen = Rect::new(x, y, src.w, src.h).intersect(&self.clip);
+        if seen.is_empty() {
+            return;
+        }
         for py in seen.y..seen.bottom() {
             let from = (seen.x - x) as usize;
             let to = (py * self.w + seen.x) as usize;
@@ -347,6 +350,9 @@ impl Canvas {
         let part = part.intersect(&Rect::new(0, 0, src.w, src.h));
         let (x, y) = (x + self.origin.0, y + self.origin.1);
         let seen = Rect::new(x, y, part.w, part.h).intersect(&self.clip);
+        if seen.is_empty() {
+            return;
+        }
         for py in seen.y..seen.bottom() {
             let row = src.row(part.y + py - y);
             if !flip {
@@ -474,6 +480,24 @@ mod tests {
             b.within(area, |c| c.blit_opaque(&s, x, y));
             assert_eq!(a.pixels(), b.pixels(), "at {x} {y}");
         }
+    }
+
+    #[test]
+    fn pictures_outside_of_the_clip_draw_nothing() {
+        let mut s = Canvas::new(5, 4);
+        s.clear(RED);
+        for (x, y) in [(-50, 0), (50, 0), (0, -50), (0, 50), (-5, 1), (8, 2)] {
+            for flip in [false, true] {
+                let mut c = Canvas::new(8, 7);
+                c.blit_part(&s, Rect::new(0, 0, 5, 4), x, y, flip);
+                c.within(Rect::new(2, 2, 3, 3), |c| c.blit_opaque(&s, x, y));
+                c.within(Rect::new(20, 2, 3, 3), |c| c.blit(&s, 0, 0));
+                assert!(c.pixels().iter().all(|p| *p == CLEAR), "{x} {y} {flip}");
+            }
+        }
+        let mut c = Canvas::new(8, 7);
+        c.blit_part(&s, Rect::new(9, 9, 5, 4), 0, 0, false);
+        assert!(c.pixels().iter().all(|p| *p == CLEAR));
     }
 
     #[test]

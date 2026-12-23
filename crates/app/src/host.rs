@@ -101,7 +101,7 @@ fn icon(app: &App) -> Option<Icon> {
     };
     let mut small = Canvas::new(20, 20);
     let banner = guild_kit::palette::banner_color(1);
-    guild_kit::creature::portrait(&mut small, figure, &outfit, 0, 0, banner);
+    guild_kit::creature::portrait(&mut small, &outfit, 0, 0, banner);
     let large = small.scaled(3);
     let bytes = large
         .pixels()

@@ -4,7 +4,7 @@
 
 use guild_core::event::{Action, Outcome};
 use guild_core::layout::Place;
-use guild_core::stage::{Act, Actor, Figure};
+use guild_core::stage::{Act, Actor};
 use guild_gfx::Canvas;
 use guild_gfx::canvas::{Color, Rect, alpha, rgb, shade, tint};
 
@@ -424,16 +424,11 @@ pub fn draw_still(c: &mut Canvas, outfit: &Outfit, banner: Color, x: i32, y: i32
     c.blit(&whole, x - FEET.0, y - FEET.1);
 }
 
-/// Portrait for panels: the head and shoulders in a 20x20 box.
-pub fn portrait(c: &mut Canvas, figure: Figure, outfit: &Outfit, x: i32, y: i32, banner: Color) {
-    let _ = figure;
+/// Portrait for panels: the head and shoulders in a 20x20 box. A tall hat sticks out
+/// of the box by up to 7 pixels.
+pub fn portrait(c: &mut Canvas, outfit: &Outfit, x: i32, y: i32, banner: Color) {
     let mut whole = Canvas::new(BOX.0, BOX.1);
     draw_right(&mut whole, &REST, outfit, None, banner);
-    c.blit_part(
-        &whole,
-        Rect::new(FEET.0 - 10, FEET.1 - 23, 20, 20),
-        x,
-        y,
-        false,
-    );
+    let part = Rect::new(FEET.0 - 10, FEET.1 - 30, 20, 27);
+    c.blit_part(&whole, part, x, y - 7, false);
 }
