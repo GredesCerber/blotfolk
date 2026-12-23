@@ -4,6 +4,8 @@ Updated: 2026-12-24 (Claude)
 
 **Goal:** one exe that shows real Claude Code subagents of this computer as pixel creatures with counters, in two worlds (office, D&D), plus a made-up `--demo`.
 
+**State:** the prototype works: real agents and the demo, both worlds, counters, filter, card, history, replay, legend, pictures and GIFs without a window. Everything is local: no GitHub repository, nothing published.
+
 ## Plan (prototype approved 2026-12-24, full plan waits)
 
 The owner approved a trial version built overnight 23-24 December 2026. The plan of the first real version is decided in the morning.
@@ -59,9 +61,36 @@ replay (a past run)  ─┘          (state)  (actors)   └─ dnd   ──┘
 | CPU while animating | still layers are cached, only changed rows are enlarged and sent, the frame rate falls when nobody moves |
 | winit 0.30 is known to freeze on Windows when the keyboard layout changes (winit issues 4584, 4857; fixed in the 0.31 betas) | messages sent by a script did not freeze it; needs a real test by hand; move to 0.31 when it is stable |
 
+### Measured on 2026-12-24 (release build, laptop with a 2880x1620 screen, window 1920x1080)
+| What | Value |
+| --- | --- |
+| exe | 2.7 MB, one file |
+| Window appears | about 0.25 s after the start, keyboard focus stays where it was |
+| Memory | 26-32 MB working set |
+| CPU, empty house | 1.7 % of one core |
+| CPU, five agents at work | 6 % of one core |
+| CPU, minimised | under 0.5 % of one core |
+| Reading today's 217 runs (775 MB) | 2-3 s in the background |
+
 ## Decisions
 - 2026-12-24 - winit + softbuffer + own canvas - see "Stack and why"; checked with the advisor.
 - 2026-12-24 - one geometry for both worlds - half the bugs, and switching keeps everybody in place.
 - 2026-12-24 - projects are a filter and banner colours, not separate rooms - rooms are places of actions.
 - 2026-12-24 - the app writes no files: experience comes from the runs on disk, the last world and language are not remembered. Claude Code deletes old transcripts, so levels can fall.
 - 2026-12-24 - a day begins at 05:00 local time - work after midnight belongs to the evening before.
+- 2026-12-24 - walkers pass behind desks and people - nobody covers a face or a bubble.
+
+## Reviews
+- Plan: advisor, before the work. Code: two independent reviews (core, drawing, window; transcript reader), all important findings fixed with tests. Pictures: one look with the eyes of a first-time user; fixed except for the points in "Next steps".
+
+## Next steps
+1. The owner's answers (below), then the plan of the first real version.
+2. A real test by hand: a whole working day in the background, keyboard layout switching, second monitor with another scale, sleep and wake.
+3. Remember the last world, language and window place (needs one small settings file: today the app writes nothing).
+4. A covered window still draws at full rate: winit does not report it on Windows.
+5. Ideas not promised: tray icon, always on top, sound of a victory, notifications when a chat waits, Codex agents, a third world.
+
+## Open questions for the owner
+1. The name (`agent-guild` is a working one).
+2. Where it lives: its own public repository linked from the playbook, or a folder of the playbook.
+3. May the app keep one small file of its own (levels that do not fall when Claude Code deletes old transcripts, last world, window place)?
