@@ -1,0 +1,541 @@
+//! What is known right now, built only from events. The same list of events always
+//! gives the same state, so a replay is simply another list.
+
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::Arc;
+
+use crate::event::{
+    Action, AgentId, AgentIntro, ChatId, ChatState, Event, EventKind, Millis, Outcome, Role, Tokens,
+};
+
+/// How many recent actions the card can show.
+pub const LOG_LEN: usize = 60;
+
+/// One finished run is worth this much experience.
+const RUN_XP: u32 = 10;
+
+#[derive(Clone, Debug)]
+pub struct Chat {
+    pub id: ChatId,
+    pub project: Arc<str>,
+    pub title: Arc<str>,
+    pub state: ChatState,
+    pub action: Action,
+    pub seen: Millis,
+}
+
+/// One line of an agent's log.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Deed {
+    pub at: Millis,
+    pub action: Action,
+    pub tool: Arc<str>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Agent {
+    pub id: AgentId,
+    pub intro: AgentIntro,
+    pub started: Millis,
+    /// Time of the last sign of life.
+    pub seen: Millis,
+    pub ended: Option<(Millis, Outcome)>,
+    pub action: Action,
+    pub action_since: Millis,
+    pub tokens: Tokens,
+    /// How many times each action was started.
+    pub counts: [u32; Action::ALL.len()],
+    pub checks_failed: u32,
+    pub checks_passed: u32,
+    /// The last check failed and has not passed since.
+    pub in_trouble: bool,
+    pub log: VecDeque<Deed>,
+}
+
+impl Agent {
+    fn new(id: AgentId, intro: AgentIntro, at: Millis) -> Self {
+        Self {
+            id,
+            intro,
+            started: at,
+            seen: at,
+            ended: None,
+            action: Action::Thinking,
+            action_since: at,
+            tokens: Tokens::default(),
+            counts: [0; Action::ALL.len()],
+            checks_failed: 0,
+            checks_passed: 0,
+            in_trouble: false,
+            log: VecDeque::new(),
+        }
+    }
+
+    pub fn is_working(&self) -> bool {
+        self.ended.is_none()
+    }
+
+    pub fn outcome(&self) -> Option<Outcome> {
+        self.ended.map(|(_, o)| o)
+    }
+
+    pub fn duration(&self, now: Millis) -> Millis {
+        (self.ended.map_or(now, |(at, _)| at) - self.started).max(0)
+    }
+}
+
+/// Which agents are on screen.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Filter {
+    #[default]
+    All,
+    Project(Arc<str>),
+    Chat(ChatId),
+}
+
+/// The numbers in the top bar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Counters {
+    pub working: u32,
+    pub done: u32,
+    /// Error, limit, stop or vanished.
+    pub failed: u32,
+    /// Work time of all agents together.
+    pub time: Millis,
+    pub tokens: Tokens,
+}
+
+/// Experience of a role.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Skill {
+    pub runs: u32,
+    pub level: u32,
+    /// Runs since the current level began, and runs needed for the next one.
+    pub step: u32,
+    pub step_len: u32,
+}
+
+impl Skill {
+    /// Level n+1 needs n more runs than level n did: 1, 3, 6, 10, 15...
+    pub fn from_runs(runs: u32) -> Self {
+        let (mut level, mut left) = (1, runs);
+        while left >= level {
+            left -= level;
+            level += 1;
+        }
+        Self {
+            runs,
+            level,
+            step: left,
+            step_len: level,
+        }
+    }
+
+    pub fn xp(&self) -> u32 {
+        self.runs * RUN_XP
+    }
+}
+
+/// A project with its chats, for the list on the left.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProjectRow {
+    pub name: Arc<str>,
+    pub working: u32,
+    pub total: u32,
+    pub asking: bool,
+    pub busy: bool,
+    pub chats: Vec<ChatId>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Guild {
+    pub chats: BTreeMap<ChatId, Chat>,
+    pub agents: BTreeMap<AgentId, Agent>,
+    veterans: [u32; Role::ALL.len()],
+    /// Time of the newest event.
+    pub now: Millis,
+}
+
+impl Guild {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn apply(&mut self, event: &Event) {
+        let at = event.at;
+        self.now = self.now.max(at);
+        match &event.kind {
+            EventKind::Chat {
+                chat,
+                project,
+                title,
+            } => {
+                let c = self.chat_mut(*chat, at);
+                c.project = project.clone();
+                c.title = title.clone();
+                c.seen = c.seen.max(at);
+            }
+            EventKind::ChatState { chat, state } => {
+                let c = self.chat_mut(*chat, at);
+                c.state = *state;
+                c.seen = c.seen.max(at);
+                if *state != ChatState::Busy {
+                    c.action = Action::Waiting;
+                } else if c.action == Action::Waiting {
+                    c.action = Action::Thinking;
+                }
+            }
+            EventKind::ChatDid { chat, action } => {
+                let c = self.chat_mut(*chat, at);
+                c.action = *action;
+                c.seen = c.seen.max(at);
+            }
+            EventKind::Started { agent, intro } => {
+                self.chat_mut(intro.chat, at);
+                self.agents
+                    .entry(*agent)
+                    .and_modify(|a| {
+                        a.intro = (**intro).clone();
+                        a.started = a.started.min(at);
+                    })
+                    .or_insert_with(|| Agent::new(*agent, (**intro).clone(), at));
+            }
+            EventKind::Did {
+                agent,
+                action,
+                tool,
+            } => {
+                let Some(a) = self.agents.get_mut(agent) else {
+                    return;
+                };
+                a.seen = a.seen.max(at);
+                // Somebody continued it: a stopped or finished agent can be resumed.
+                if a.ended.is_some_and(|(end, _)| at > end) {
+                    a.ended = None;
+                }
+                if a.action != *action {
+                    a.action = *action;
+                    a.action_since = at;
+                }
+                a.counts[action.index()] += 1;
+                if *action != Action::Thinking {
+                    if a.log.len() == LOG_LEN {
+                        a.log.pop_front();
+                    }
+                    a.log.push_back(Deed {
+                        at,
+                        action: *action,
+                        tool: tool.clone(),
+                    });
+                }
+            }
+            EventKind::Used { agent, tokens } => {
+                if let Some(a) = self.agents.get_mut(agent) {
+                    a.tokens = *tokens;
+                    a.seen = a.seen.max(at);
+                }
+            }
+            EventKind::Checked { agent, passed } => {
+                if let Some(a) = self.agents.get_mut(agent) {
+                    a.in_trouble = !passed;
+                    if *passed {
+                        a.checks_passed += 1;
+                    } else {
+                        a.checks_failed += 1;
+                    }
+                    a.seen = a.seen.max(at);
+                }
+            }
+            EventKind::Ended { agent, outcome } => {
+                if let Some(a) = self.agents.get_mut(agent) {
+                    a.ended = Some((at.max(a.started), *outcome));
+                    a.in_trouble = false;
+                }
+            }
+            EventKind::Veteran { role, runs } => self.veterans[role.index()] = *runs,
+        }
+    }
+
+    fn chat_mut(&mut self, id: ChatId, at: Millis) -> &mut Chat {
+        self.chats.entry(id).or_insert_with(|| Chat {
+            id,
+            project: "?".into(),
+            title: "".into(),
+            state: ChatState::Idle,
+            action: Action::Waiting,
+            seen: at,
+        })
+    }
+
+    pub fn project_of(&self, chat: ChatId) -> Arc<str> {
+        self.chats
+            .get(&chat)
+            .map_or_else(|| "?".into(), |c| c.project.clone())
+    }
+
+    pub fn chat_matches(&self, chat: ChatId, filter: &Filter) -> bool {
+        match filter {
+            Filter::All => true,
+            Filter::Project(name) => self.chats.get(&chat).is_some_and(|c| c.project == *name),
+            Filter::Chat(id) => *id == chat,
+        }
+    }
+
+    /// Agents that pass the filter and were alive at or after `since`.
+    pub fn visible<'a>(
+        &'a self,
+        filter: &'a Filter,
+        since: Millis,
+    ) -> impl Iterator<Item = &'a Agent> {
+        self.agents.values().filter(move |a| {
+            a.ended.is_none_or(|(end, _)| end >= since) && self.chat_matches(a.intro.chat, filter)
+        })
+    }
+
+    pub fn counters(&self, filter: &Filter, since: Millis, now: Millis) -> Counters {
+        let mut c = Counters::default();
+        for a in self.visible(filter, since) {
+            match a.outcome() {
+                None => c.working += 1,
+                Some(o) if o.is_good() => c.done += 1,
+                Some(_) => c.failed += 1,
+            }
+            c.time += a.duration(now);
+            c.tokens.add(&a.tokens);
+        }
+        c
+    }
+
+    pub fn skill(&self, role: Role) -> Skill {
+        let live = self
+            .agents
+            .values()
+            .filter(|a| a.intro.role == role && a.outcome().is_some_and(Outcome::is_good))
+            .count() as u32;
+        Skill::from_runs(self.veterans[role.index()] + live)
+    }
+
+    /// Projects with something to show since `since`, busiest first.
+    pub fn projects(&self, since: Millis) -> Vec<ProjectRow> {
+        let mut rows: BTreeMap<Arc<str>, ProjectRow> = BTreeMap::new();
+        for c in self.chats.values() {
+            let mut working = 0;
+            let mut total = 0;
+            for a in self.agents.values().filter(|a| a.intro.chat == c.id) {
+                working += u32::from(a.is_working());
+                total += u32::from(a.ended.is_none_or(|(end, _)| end >= since));
+            }
+            if c.state == ChatState::Closed && total == 0 {
+                continue;
+            }
+            let row = rows
+                .entry(c.project.clone())
+                .or_insert_with(|| ProjectRow {
+                    name: c.project.clone(),
+                    working: 0,
+                    total: 0,
+                    asking: false,
+                    busy: false,
+                    chats: Vec::new(),
+                });
+            row.working += working;
+            row.total += total;
+            row.asking |= c.state == ChatState::Asking;
+            row.busy |= c.state == ChatState::Busy;
+            row.chats.push(c.id);
+        }
+        let mut rows: Vec<_> = rows.into_values().collect();
+        rows.sort_by(|a, b| {
+            (b.working, b.asking, b.busy, b.total)
+                .cmp(&(a.working, a.asking, a.busy, a.total))
+                .then_with(|| a.name.cmp(&b.name))
+        });
+        rows
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn intro(chat: ChatId, role: Role) -> Box<AgentIntro> {
+        Box::new(AgentIntro {
+            chat,
+            parent: None,
+            role,
+            type_name: "scout".into(),
+            task: "look around".into(),
+            model: "haiku".into(),
+            phase: None,
+        })
+    }
+
+    fn feed(events: Vec<(Millis, EventKind)>) -> Guild {
+        let mut g = Guild::new();
+        for (at, kind) in events {
+            g.apply(&Event::new(at, kind));
+        }
+        g
+    }
+
+    const C1: ChatId = ChatId(1);
+    const C2: ChatId = ChatId(2);
+    const A: AgentId = AgentId(10);
+    const B: AgentId = AgentId(11);
+
+    fn two_chats() -> Vec<(Millis, EventKind)> {
+        vec![
+            (
+                0,
+                EventKind::Chat {
+                    chat: C1,
+                    project: "alpha".into(),
+                    title: "one".into(),
+                },
+            ),
+            (
+                0,
+                EventKind::Chat {
+                    chat: C2,
+                    project: "beta".into(),
+                    title: "two".into(),
+                },
+            ),
+            (
+                100,
+                EventKind::Started {
+                    agent: A,
+                    intro: intro(C1, Role::Scout),
+                },
+            ),
+            (
+                200,
+                EventKind::Started {
+                    agent: B,
+                    intro: intro(C2, Role::Reader),
+                },
+            ),
+        ]
+    }
+
+    #[test]
+    fn counts_follow_the_filter() {
+        let mut ev = two_chats();
+        ev.push((
+            1100,
+            EventKind::Ended {
+                agent: A,
+                outcome: Outcome::Done,
+            },
+        ));
+        ev.push((
+            1200,
+            EventKind::Ended {
+                agent: B,
+                outcome: Outcome::Limit,
+            },
+        ));
+        let g = feed(ev);
+        let all = g.counters(&Filter::All, 0, 5000);
+        assert_eq!((all.working, all.done, all.failed), (0, 1, 1));
+        assert_eq!(all.time, 2000);
+        let alpha = g.counters(&Filter::Project("alpha".into()), 0, 5000);
+        assert_eq!((alpha.done, alpha.failed), (1, 0));
+        let chat = g.counters(&Filter::Chat(C2), 0, 5000);
+        assert_eq!((chat.done, chat.failed), (0, 1));
+        assert_eq!(g.counters(&Filter::All, 1150, 5000).done, 0, "too old");
+    }
+
+    #[test]
+    fn tokens_are_totals_so_repeats_do_no_harm() {
+        let mut ev = two_chats();
+        let tokens = Tokens {
+            input: 5,
+            output: 10,
+            cache_write: 100,
+            cache_read: 9000,
+        };
+        for at in [300, 400] {
+            ev.push((at, EventKind::Used { agent: A, tokens }));
+        }
+        let g = feed(ev);
+        let c = g.counters(&Filter::All, 0, 400);
+        assert_eq!(c.tokens.headline(), 115);
+        assert_eq!(c.tokens.cache_read, 9000);
+    }
+
+    #[test]
+    fn a_resumed_agent_works_again() {
+        let mut ev = two_chats();
+        ev.push((
+            500,
+            EventKind::Ended {
+                agent: A,
+                outcome: Outcome::Stopped,
+            },
+        ));
+        ev.push((
+            900,
+            EventKind::Did {
+                agent: A,
+                action: Action::Reading,
+                tool: "Read".into(),
+            },
+        ));
+        let g = feed(ev);
+        assert!(g.agents[&A].is_working());
+        assert_eq!(g.agents[&A].log.len(), 1);
+    }
+
+    #[test]
+    fn trouble_lasts_until_a_check_passes() {
+        let mut g = feed(two_chats());
+        let check = |passed| Event::new(300, EventKind::Checked { agent: A, passed });
+        g.apply(&check(false));
+        assert!(g.agents[&A].in_trouble);
+        g.apply(&check(true));
+        assert!(!g.agents[&A].in_trouble);
+        assert_eq!(g.agents[&A].checks_failed, 1);
+    }
+
+    #[test]
+    fn levels_grow_slower_and_slower() {
+        let level = |runs| Skill::from_runs(runs).level;
+        assert_eq!(level(0), 1);
+        assert_eq!(level(1), 2);
+        assert_eq!(level(2), 2);
+        assert_eq!(level(3), 3);
+        assert_eq!(level(6), 4);
+        let s = Skill::from_runs(4);
+        assert_eq!((s.level, s.step, s.step_len), (3, 1, 3));
+    }
+
+    #[test]
+    fn events_about_unknown_agents_are_ignored() {
+        let g = feed(vec![(
+            1,
+            EventKind::Did {
+                agent: A,
+                action: Action::Running,
+                tool: "Bash".into(),
+            },
+        )]);
+        assert!(g.agents.is_empty());
+    }
+
+    #[test]
+    fn projects_are_sorted_by_work() {
+        let mut ev = two_chats();
+        ev.push((
+            300,
+            EventKind::Ended {
+                agent: A,
+                outcome: Outcome::Done,
+            },
+        ));
+        let g = feed(ev);
+        let rows = g.projects(0);
+        assert_eq!(rows[0].name.as_ref(), "beta");
+        assert_eq!((rows[1].working, rows[1].total), (0, 1));
+    }
+}

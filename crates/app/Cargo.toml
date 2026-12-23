@@ -1,0 +1,22 @@
+[package]
+name = "agent-guild"
+description = "Watch Claude Code subagents work as pixel creatures in an office or a D&D guild hall"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+guild-claude.workspace = true
+guild-core.workspace = true
+guild-dnd.workspace = true
+guild-gfx.workspace = true
+guild-kit.workspace = true
+guild-office.workspace = true
+jiff.workspace = true
+softbuffer.workspace = true
+winit.workspace = true

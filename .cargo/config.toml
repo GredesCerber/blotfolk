@@ -1,0 +1,4 @@
+# Supply-chain hygiene: ignore crate versions published less than 3 days ago when
+# resolving new dependencies (versions already in Cargo.lock are kept).
+[registry]
+global-min-publish-age = "3 days"
