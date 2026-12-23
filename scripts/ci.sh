@@ -18,12 +18,15 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 echo "== test"
 cargo test --workspace --all-targets --locked
 
-echo "== no network code in the dependency tree"
-if cargo tree --workspace --locked -e normal --target all --prefix none |
-  grep -Ei '^(reqwest|hyper|ureq|curl|tokio|socket2|native-tls|rustls|tungstenite|quinn) '; then
-  echo "a network crate got into the tree" >&2
-  exit 1
-fi
+echo "== no network code in the program"
+# winit pulls tokio only into builds for the browser, which this app does not have.
+for target in x86_64-pc-windows-msvc x86_64-unknown-linux-gnu; do
+  if cargo tree --workspace --locked -e normal --target "$target" --prefix none |
+    grep -Ei '^(reqwest|hyper|ureq|curl|tokio|socket2|native-tls|rustls|tungstenite|quinn) '; then
+    echo "a network crate got into the tree of $target" >&2
+    exit 1
+  fi
+done
 
 echo "== cargo-deny (licences, sources, RustSec advisories)"
 cargo deny --locked check

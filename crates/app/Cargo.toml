@@ -22,6 +22,11 @@ softbuffer.workspace = true
 winit.workspace = true
 sys-locale.workspace = true
 
+# Other systems are only checked by the CI, not supported yet.
+[target."cfg(target_os = \"linux\")".dependencies]
+softbuffer = { workspace = true, features = ["x11"] }
+winit = { workspace = true, features = ["x11"] }
+
 [target."cfg(windows)".dependencies]
 windows-sys.workspace = true
 
