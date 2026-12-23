@@ -4,7 +4,7 @@ Updated: 2026-12-24 (Claude)
 
 **Goal:** one exe that shows real Claude Code subagents of this computer as pixel creatures with counters, in two worlds (office, D&D), plus a made-up `--demo`.
 
-**State:** the prototype works: real agents and the demo, both worlds, counters, filter, card, history, replay, legend, pictures and GIFs without a window. Everything is local: no GitHub repository, nothing published.
+**State:** the prototype works, and one can work from it (waiting chats, results, board, new task): real agents and the demo, both worlds, counters, filter, card, history, replay, legend, pictures and GIFs without a window. Everything is local: no GitHub repository, nothing published.
 
 ## Plan (prototype approved 2026-12-24, full plan waits)
 
@@ -64,15 +64,17 @@ replay (a past run)  ─┘          (state)  (actors)   └─ dnd   ──┘
 ### Measured on 2026-12-24 (release build, screen 2880x1620, window 1920x1080)
 | What | Value |
 | --- | --- |
-| exe | 2.8 MB, one file |
-| Window appears | 0.23 s after the start, the keyboard focus stays where it was |
-| Memory | 25-31 MB working set |
-| CPU, empty house | 0.5 % of one core |
-| CPU, two agents at work, several chats | 4.6 % of one core |
+| exe | 3.1 MB, one file |
+| Window appears | about 0.23 s after the start, the keyboard focus stays where it was |
+| Memory | 25-32 MB working set |
+| CPU, empty house | 0.5-0.9 % of one core |
+| CPU, agents at work | about 4 % of one core |
 | CPU, minimised | under 0.5 % of one core |
-| Reading today's 223 runs (about 800 MB) | 2-3 s in the background |
-| Tests | 170, `check.ps1` 12-40 s; the full `scripts/ci.sh` passed on Linux (WSL) for commit 791e101 |
+| Reading 24 hours of runs (223 agents, about 800 MB) | 2-3 s in the background |
+| Last messages found | 133 of 160 agents, 19 of 19 chats; the other 27 are Workflow agents, which return data, not text |
 | Replay of 25 real finished runs | all end with the same tokens and outcome as the live reading |
+
+Pictures are drawn only when something changes: up to 30 times a second while somebody walks, 11 while people work, 4 when the house is empty, none when it is minimised.
 
 ## Workplace plan (owner's request of 2026-12-24, 01:00: "work through the office for real")
 
@@ -117,15 +119,16 @@ The house stops being an aquarium: what needs the person is visible, one click a
 - 2026-12-24 - walkers pass behind desks and people - nobody covers a face or a bubble.
 
 ## Reviews
-- Plan: advisor, before the work. Code: two independent reviews (core, drawing, window; transcript reader), all important findings fixed with tests. Pictures: one look with the eyes of a first-time user; fixed except for the points in "Next steps".
+- Plan: advisor, before the work. Code: three independent reviews (core, drawing, window; transcript reader; the workplace, for security), all important findings fixed with tests. Pictures: one look with the eyes of a first-time user; fixed except for the points in "Next steps".
 
 ## Next steps
-1. The owner's answers (below), then the plan of the first real version. Trial build and pictures: the project's work folder, `proba/`.
-2. A real test by hand: a whole working day in the background, keyboard layout switching, second monitor with another scale, sleep and wake.
-3. Remember the last world, language and window place (needs one small settings file: today the app writes nothing).
-4. A covered window still draws at full rate: winit does not report it on Windows.
-5. Known small things: a crashed Claude process leaves its chat "busy" until the file is gone; a Workflow agent stopped in the middle of a command stays "working" while its chat is active; four real lines in 20 days with a broken emoji are skipped.
-6. Ideas not promised: tray icon, always on top, sound of a victory, notifications when a chat waits, Codex agents, a third world.
+1. The owner's answers (below), first of all a new name; then rename the repository folder, crates and window title.
+2. A real test by hand, a working day: typing a task in Russian and switching the keyboard layout (the known winit freeze), a second monitor, sleep and wake, whether the text of a new task really appears in Claude.
+3. Then the first real version: tasks started from the house, if answering permissions in a terminal is acceptable; the "To do" column.
+4. Run the full CI once more: it was green on Linux for commit 791e101, before the workplace.
+5. A covered window still draws at full rate: winit does not report it on Windows.
+6. Known small things: a crashed Claude process leaves its chat "busy" until its file is gone; a Workflow agent stopped in the middle of a command stays "working" while its chat is active; four real lines in 20 days with a broken emoji are skipped.
+7. Ideas from `research.md`: countdown to the limit reset over a sleeping agent, a picture card of a run. Not promised: tray icon, notifications, Codex agents, a third world.
 
 ## Open questions for the owner
 1. The name. **`Agent Guild` is taken by a direct rival** (npm, VS Code, App Store, Steam; see `research.md`), so it must change before anything is published. Suggested: «Кляксики» / `klyaksiki`: the creatures are ink drops, it rhymes with «клодики», free on GitHub, crates.io and npm on 2026-12-24. For English also `blotlings`.
