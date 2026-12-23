@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use guild_core::event::{Action, ChatId, ChatState, Event, EventKind, Millis};
+use guild_core::event::{Action, ChatId, ChatState, Event, EventKind, Millis, Whereabouts};
 
 use crate::activity::Activity;
 use crate::feed::{Feed, Source, Stamp};
@@ -43,6 +43,7 @@ pub struct Chat {
     told: Option<(Arc<str>, Arc<str>)>,
     told_state: Option<ChatState>,
     told_action: Option<Action>,
+    told_place: Whereabouts,
 }
 
 impl Chat {
@@ -65,6 +66,7 @@ impl Chat {
             told: None,
             told_state: None,
             told_action: None,
+            told_place: Whereabouts::default(),
         }
     }
 
@@ -138,6 +140,10 @@ impl Chat {
         self.project = found.or_else(|| guess.cloned());
     }
 
+    pub fn file(&self) -> Option<&PathBuf> {
+        self.file.as_ref()
+    }
+
     pub fn set_file(&mut self, find: impl FnOnce() -> Option<PathBuf>) {
         if self.file.is_none() {
             self.file = find();
@@ -207,6 +213,30 @@ impl Chat {
         (project, self.title.clone())
     }
 
+    fn tell_place(&mut self, at: Millis, out: &mut Vec<Event>) {
+        let chat = self.id;
+        let place = self.live.as_ref().map(|s| Whereabouts {
+            door: s.door.clone(),
+            folder: s.cwd.clone(),
+            session: s.uuid.clone(),
+            needs_permission: s.needs_permission,
+        });
+        // The conversation of a closed chat can still be continued.
+        let place = place.unwrap_or_else(|| Whereabouts {
+            door: Default::default(),
+            needs_permission: false,
+            ..self.told_place.clone()
+        });
+        if self.told_place != place {
+            let kind = EventKind::ChatAt {
+                chat,
+                place: Box::new(place.clone()),
+            };
+            out.push(Event::new(at, kind));
+            self.told_place = place;
+        }
+    }
+
     /// What changed since the last time.
     pub fn tell(&mut self, now: Millis, out: &mut Vec<Event>) {
         if !self.was_live && !self.has_agents {
@@ -243,6 +273,7 @@ impl Chat {
             self.told_state = Some(state);
             self.told_action = None;
         }
+        self.tell_place(at, out);
         let action = self.activity.action.filter(|_| state == ChatState::Busy);
         if let Some(action) = action.filter(|a| self.told_action != Some(*a)) {
             let at = self.acted_at.max(at).min(now);

@@ -6,6 +6,8 @@ pub mod args;
 pub mod demo;
 pub mod feed;
 pub mod host;
+pub mod open;
+pub mod report;
 pub mod shot;
 pub mod text;
 pub mod ui;

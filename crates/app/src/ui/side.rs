@@ -15,11 +15,15 @@ use crate::text::{labels, wrap};
 const ROW: i32 = 15;
 const CHAT_ROW: i32 = 13;
 const NEWS_ROW: i32 = 12;
+const WAITING_ROW: i32 = 25;
+const MAX_WAITING: usize = 3;
 const MAX_NEWS: i32 = 40;
 
 pub fn draw(ui: &mut Ui, app: &App, r: Rect) {
     ui.panel(r);
+    ui.hit(r, Command::Nothing);
     let words = app.theme().words(app.lang);
+    let r = waiting(ui, app, r);
     ui.heading(r.x + 7, r.y + 4, words.projects);
     let projects = app.guild.projects(app.since());
     let open = app.open_project();
@@ -60,7 +64,6 @@ pub fn draw(ui: &mut Ui, app: &App, r: Rect) {
     let scroll = app.projects_scroll.min((height - list.h).max(0));
     ui.projects_scroll = scroll;
 
-    ui.hit(r, Command::Nothing);
     let mut y = list.y - scroll;
     let all = Rect::new(list.x, y, list.w, ROW - 1);
     row(
@@ -113,6 +116,47 @@ pub fn draw(ui: &mut Ui, app: &App, r: Rect) {
     for (i, line) in lines.iter().enumerate() {
         ui.c.text(r.x + 7, top + 11 * i as i32, line, ui.ink.dim);
     }
+}
+
+/// Chats that wait for their person, on top of everything: a click opens the chat.
+/// Returns the part of the column that is left.
+fn waiting(ui: &mut Ui, app: &App, r: Rect) -> Rect {
+    let chats = app.guild.waiting();
+    if chats.is_empty() || app.replay.is_some() {
+        return r;
+    }
+    let label = labels(app.lang);
+    let ink = ui.ink;
+    let shown = chats.len().min(MAX_WAITING);
+    let h = 19 + WAITING_ROW * shown as i32;
+    ui.c.rect(r.x + 3, r.y + 3, r.w - 6, h - 2, ink.raised);
+    ui.c.rect(r.x + 3, r.y + 3, 2, h - 2, ink.warn);
+    let title = format!("{}: {}", label.waits, chats.len());
+    ui.c.text(r.x + 9, r.y + 5, &title, ink.warn);
+    for (i, chat) in chats.iter().take(shown).enumerate() {
+        let row = Rect::new(
+            r.x + 5,
+            r.y + 18 + WAITING_ROW * i as i32,
+            r.w - 8,
+            WAITING_ROW - 1,
+        );
+        if ui.hot(row) {
+            ui.c.soft_rect(row, ink.active);
+        }
+        let banner = banner_color(app.guild.banner(&chat.project));
+        ui.c.rect(row.x + 3, row.y + 3, 2, row.h - 6, banner);
+        let title = font::fit(&chat_title(chat, app.lang), row.w - 22);
+        ui.c.text(row.x + 9, row.y + 1, &title, ink.text);
+        ui.c.text_right(row.right() - 3, row.y + 1, "→", ink.warn);
+        let why = if chat.at.needs_permission {
+            label.wants_permission
+        } else {
+            label.wants_answer
+        };
+        ui.c.text(row.x + 9, row.y + 12, why, ink.dim);
+        ui.hit(row, Command::OpenChat(chat.id));
+    }
+    Rect::new(r.x, r.y + h + 1, r.w, r.h - h - 1)
 }
 
 /// The last arrivals and ends, newest first.
@@ -214,6 +258,7 @@ fn row(
             hits,
             projects_scroll: 0,
             history_scroll: 0,
+            reading_scroll: 0,
         };
         let local = Rect::new(area.x - seen.x, area.y - seen.y, area.w, area.h);
         if let Some(face) = face {

@@ -6,7 +6,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use guild_core::event::{ChatId, ChatState, Millis};
+use guild_core::event::{ChatId, ChatState, Door, Millis};
 use serde::Deserialize;
 
 use crate::feed::Stamp;
@@ -19,6 +19,8 @@ pub struct Session {
     pub cwd: Arc<str>,
     pub title: Arc<str>,
     pub state: ChatState,
+    pub door: Door,
+    pub needs_permission: bool,
     /// When the state changed.
     pub since: Millis,
     /// When the file itself changed.
@@ -45,6 +47,12 @@ struct RawSession<'a> {
     name: Text<'a>,
     #[serde(borrow)]
     status: Text<'a>,
+    #[serde(borrow)]
+    kind: Text<'a>,
+    #[serde(borrow, rename = "waitingFor")]
+    waiting_for: Text<'a>,
+    #[serde(borrow, rename = "hostSessionId")]
+    host_id: Text<'a>,
     #[serde(rename = "statusUpdatedAt")]
     status_at: Count,
     #[serde(rename = "updatedAt")]
@@ -125,6 +133,14 @@ fn read(path: &std::path::Path, written: Millis) -> Option<Session> {
     let bytes = std::fs::read(path).ok()?;
     let Loose(raw): Loose<RawSession> = serde_json::from_slice(&bytes).ok()?;
     let uuid = raw.uuid.non_empty()?;
+    let door = if raw.kind.as_str() == "bg" {
+        // The commands for background sessions take the first part of the id.
+        Door::Background(uuid.split('-').next().unwrap_or(uuid).into())
+    } else if let Some(id) = raw.host_id.non_empty() {
+        Door::App(id.into())
+    } else {
+        Door::Terminal
+    };
     Some(Session {
         uuid: uuid.into(),
         cwd: raw.cwd.as_str().into(),
@@ -134,6 +150,8 @@ fn read(path: &std::path::Path, written: Millis) -> Option<Session> {
             "waiting" => ChatState::Asking,
             _ => ChatState::Idle,
         },
+        door,
+        needs_permission: raw.waiting_for.as_str().contains("permission"),
         since: time(raw.status_at)
             .or(time(raw.updated_at))
             .or(time(raw.started_at))

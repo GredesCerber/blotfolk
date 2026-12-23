@@ -15,6 +15,7 @@ mod names;
 mod reader;
 mod replay;
 mod run;
+mod said;
 mod sessions;
 mod track;
 mod tree;
@@ -22,6 +23,7 @@ mod tree;
 use std::path::PathBuf;
 
 pub use reader::Reader;
+pub use said::Who;
 
 /// `$CLAUDE_CONFIG_DIR` or `~/.claude`.
 pub fn default_home() -> Option<PathBuf> {

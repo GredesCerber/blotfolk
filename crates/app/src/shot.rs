@@ -100,7 +100,7 @@ fn live(args: &Args, lang: Lang) -> io::Result<Show> {
             match message {
                 Message::Events(list) => events.extend(list),
                 Message::Backlog(n) => ready = n == 0,
-                Message::Replay(..) => {}
+                Message::Replay(..) | Message::Said(..) => {}
                 Message::Lost => return Err(io::Error::other("reading stopped")),
             }
         }
@@ -121,6 +121,13 @@ fn live(args: &Args, lang: Lang) -> io::Result<Show> {
 fn open(app: &mut App, panel: &Panel) {
     match panel {
         Panel::None => {}
+        Panel::Result => {
+            let done = app.guild.agents.values().filter(|a| !a.is_working());
+            let last = done.max_by_key(|a| (a.ended, a.id)).map(|a| a.id);
+            if let Some(id) = last {
+                app.show_demo_result(id);
+            }
+        }
         Panel::History | Panel::Help => app.panel = panel.clone(),
         Panel::Card => {
             // Somebody with a long log makes the best card.

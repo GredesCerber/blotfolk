@@ -3,8 +3,11 @@
 
 use std::sync::Arc;
 
+use guild_claude::Who;
 use guild_core::event::*;
 use guild_kit::Lang;
+
+use crate::report::Report;
 
 /// The story repeats after this many seconds, with new agents.
 pub const LOOP: i64 = 200;
@@ -327,6 +330,38 @@ fn play(run: &Run, id: AgentId, at: Millis, slow: i64, lang: Lang, out: &mut Vec
     );
 }
 
+const REPORT_RU: &str = "\
+## Корзина собрана заново
+Скидка теперь считается **один раз**, а не при каждом открытии страницы.
+
+- Сумма в корзине и в чеке совпадает.
+- Пустая корзина больше не роняет кассу.
+- Старые заказы не тронуты.
+
+Проверки: 42 прошли, упавших нет.
+Запрос на слияние: https://github.com/example/tea-shop/pull/27
+Как это выглядит: https://example.org/tea-shop/preview
+
+### Что осталось
+1. Спросить, нужна ли скидка на чай в подарок.
+2. Показать новую корзину на телефоне.";
+
+const REPORT_EN: &str = "\
+## The cart is rebuilt
+The discount is now counted **once**, not every time the page opens.
+
+- The sum in the cart and in the receipt is the same.
+- An empty cart no longer breaks the checkout.
+- Old orders are untouched.
+
+Checks: 42 passed, none failed.
+Pull request: https://github.com/example/tea-shop/pull/27
+How it looks: https://example.org/tea-shop/preview
+
+### What is left
+1. Ask whether gift tea gets the discount.
+2. Show the new cart on a phone.";
+
 /// What is known before the story begins at `start`: chats, levels and the runs of the
 /// day so far.
 pub fn past(start: Millis, lang: Lang) -> Vec<Event> {
@@ -439,6 +474,19 @@ impl Demo {
                 .retain(|e| e.at >= old || matches!(e.kind, EventKind::Chat { .. }));
         }
         out
+    }
+
+    /// A made-up last message.
+    pub fn said(&self, who: Who) -> Report {
+        let text = match (self.lang, who) {
+            (Lang::Ru, Who::Agent(_)) => REPORT_RU,
+            (Lang::En, Who::Agent(_)) => REPORT_EN,
+            (Lang::Ru, Who::Chat(_)) => {
+                "Можно ли удалить старые маршруты? Их 14, все есть в архиве."
+            }
+            (Lang::En, Who::Chat(_)) => "May I delete the old routes? There are 14, all archived.",
+        };
+        Report::new(text, "")
     }
 
     /// How many events are kept for replays.

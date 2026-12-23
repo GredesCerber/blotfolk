@@ -21,6 +21,7 @@ fn kind(event: &Event) -> &'static str {
         EventKind::Chat { .. } => "chat",
         EventKind::ChatState { .. } => "chat state",
         EventKind::ChatDid { .. } => "chat did",
+        EventKind::ChatAt { .. } => "chat at",
         EventKind::Started { .. } => "started",
         EventKind::Did { .. } => "did",
         EventKind::Used { .. } => "used",

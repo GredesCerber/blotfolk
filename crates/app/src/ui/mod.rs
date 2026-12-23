@@ -4,12 +4,14 @@
 mod card;
 mod help;
 mod history;
+mod reading;
 mod replay;
 mod roster;
 mod side;
 mod top;
 
-use guild_core::event::AgentId;
+use guild_claude::Who;
+use guild_core::event::{AgentId, ChatId};
 use guild_core::model::{Chat, Filter};
 use guild_core::stage::ActorId;
 use guild_gfx::canvas::{Color, Rect, alpha, mix, rgb};
@@ -23,6 +25,8 @@ use crate::text::labels;
 pub const SIDE_WIDTH: i32 = PANELS.0;
 pub const TOP_HEIGHT: i32 = PANELS.1;
 pub const BOTTOM_HEIGHT: i32 = PANELS.2;
+/// Width of the text on the reading sheet.
+pub const READING_WIDTH: i32 = 380;
 
 /// What a click does.
 #[derive(Clone, Debug, PartialEq)]
@@ -35,6 +39,14 @@ pub enum Command {
     History,
     Filter(Filter),
     Select(ActorId),
+    /// Go to the chat where it is open.
+    OpenChat(ChatId),
+    /// The same for the chat that has waited longest.
+    NextWaiting,
+    /// Show the last message on a sheet.
+    Read(Who),
+    /// Open a link of the sheet.
+    Link(usize),
     Close,
     Replay(AgentId),
     StopReplay,
@@ -77,6 +89,7 @@ pub(crate) struct Ui<'a> {
     pub hits: Vec<Hit>,
     pub projects_scroll: i32,
     pub history_scroll: i32,
+    pub reading_scroll: i32,
 }
 
 /// What the panels give back: places to click and scroll positions within bounds.
@@ -84,6 +97,7 @@ pub struct Drawn {
     pub hits: Vec<Hit>,
     pub projects_scroll: i32,
     pub history_scroll: i32,
+    pub reading_scroll: i32,
 }
 
 impl Ui<'_> {
@@ -161,6 +175,7 @@ pub fn draw(c: &mut Canvas, app: &App) -> Drawn {
         hits: Vec::new(),
         projects_scroll: 0,
         history_scroll: app.history_scroll,
+        reading_scroll: 0,
     };
     let scene = scene_area(w, h);
     top::draw(&mut ui, app, Rect::new(0, 0, w, TOP_HEIGHT));
@@ -176,14 +191,32 @@ pub fn draw(c: &mut Canvas, app: &App) -> Drawn {
         roster::draw(&mut ui, app, bottom);
     }
     match app.panel {
-        Panel::None => {}
+        Panel::None | Panel::Result => {}
         Panel::Help => help::draw(&mut ui, app, scene),
         Panel::History => history::draw(&mut ui, app, scene),
         Panel::Card => card::draw(&mut ui, app, scene),
+    }
+    if let Some(sheet) = &app.reading {
+        reading::draw(&mut ui, app, sheet, scene);
+    }
+    if let Some((text, _)) = &app.notice {
+        notice(&mut ui, text, scene);
     }
     Drawn {
         hits: ui.hits,
         projects_scroll: ui.projects_scroll,
         history_scroll: ui.history_scroll,
+        reading_scroll: ui.reading_scroll,
     }
+}
+
+/// A short message over the scene.
+fn notice(ui: &mut Ui, text: &str, scene: Rect) {
+    let text = font::fit(text, scene.w - 40);
+    let w = font::width(&text) + 18;
+    let r = Rect::new(scene.x + (scene.w - w) / 2, scene.bottom() - 26, w, 18);
+    ui.c.rect(r.x + 2, r.y + 2, r.w, r.h, alpha(rgb(0), 90));
+    ui.panel(r);
+    ui.c.frame(r.inset(1), ui.ink.accent);
+    ui.c.text(r.x + 9, r.y + 3, &text, ui.ink.text);
 }

@@ -1,6 +1,7 @@
 //! The card of whoever was clicked.
 
-use guild_core::event::{Action, AgentId, ChatId, ChatState};
+use guild_claude::Who;
+use guild_core::event::{Action, AgentId, ChatId, ChatState, Door};
 use guild_core::model::{Agent, Chat, Counters, Deed, Filter};
 use guild_core::stage::{ActorId, Figure};
 use guild_gfx::canvas::{Color, Rect};
@@ -51,6 +52,7 @@ fn sheet(ui: &mut Ui, most: Rect, draw: impl Fn(&mut Ui, Rect) -> i32) {
         hits: Vec::new(),
         projects_scroll: 0,
         history_scroll: 0,
+        reading_scroll: 0,
     };
     let bottom = draw(&mut blind, most);
     let r = Rect {
@@ -161,19 +163,21 @@ fn worker(ui: &mut Ui, app: &App, a: &Agent, r: Rect) -> i32 {
     y = rule(ui, r, y);
     y = tally(ui, a, r, y);
 
-    let button = !a.is_working() && app.replay.is_none();
-    let bottom = r.bottom() - if button { 26 } else { 6 };
+    let buttons = !a.is_working() && app.replay.is_none();
+    let bottom = r.bottom() - if buttons { 45 } else { 6 };
     y = log(ui, app, a, Rect::new(r.x, y, r.w, bottom - y), label);
-    if button {
+    if buttons {
         let b = Rect::new(r.x + 8, y + 3, r.w - 16, 17);
+        ui.button(b, label.read_result, true, Command::Read(Who::Agent(a.id)));
+        let b = Rect { y: b.y + 19, ..b };
         if app.loading == Some(a.id) {
             ui.button(b, label.loading, false, Command::Nothing);
         } else if app.no_replay == Some(a.id) {
             ui.button(b, label.no_replay, false, Command::Nothing);
         } else {
-            ui.button(b, label.watch_again, true, Command::Replay(a.id));
+            ui.button(b, label.watch_again, false, Command::Replay(a.id));
         }
-        y += 20;
+        y += 39;
     }
     y
 }
@@ -262,7 +266,8 @@ fn lead(ui: &mut Ui, app: &App, chat: &Chat, r: Rect) -> i32 {
     y = rule(ui, r, y);
     let (text, color) = match chat.state {
         ChatState::Busy => (label.busy, ink.good),
-        ChatState::Asking => (words.asking, ink.warn),
+        ChatState::Asking if chat.at.needs_permission => (label.wants_permission, ink.warn),
+        ChatState::Asking => (label.wants_answer, ink.warn),
         ChatState::Idle => (label.idle, ink.dim),
         ChatState::Closed => (label.closed, ink.dim),
     };
@@ -271,6 +276,20 @@ fn lead(ui: &mut Ui, app: &App, chat: &Chat, r: Rect) -> i32 {
         let doing = words.action(chat.action);
         ui.c.text_right(r.right() - 8, y, doing, ink.text);
         y += 12;
+    }
+    if app.replay.is_none() {
+        let b = Rect::new(r.x + 8, y + 3, r.w - 16, 17);
+        let text = match chat.at.door {
+            Door::Background(_) => label.answer_in_terminal,
+            _ => label.open_chat,
+        };
+        if chat.state != ChatState::Closed {
+            ui.button(b, text, true, Command::OpenChat(chat.id));
+            y += 20;
+        }
+        let b = Rect { y: y + 3, ..b };
+        ui.button(b, label.read_last, false, Command::Read(Who::Chat(chat.id)));
+        y += 23;
     }
     let team = Filter::Chat(chat.id);
     let c: Counters = guild.counters(&team, app.since(), app.view_now());

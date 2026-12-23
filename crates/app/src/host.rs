@@ -185,6 +185,7 @@ impl Host {
                 }
                 Message::Lost => self.app.lost = true,
                 Message::Replay(agent, events) => self.app.play(agent, events),
+                Message::Said(who, report) => self.app.read(who, report),
             }
         }
         if !self.settled && !fresh.is_empty() {
@@ -206,10 +207,18 @@ impl Host {
     }
 
     fn input(&mut self, input: Input) {
-        if let Some(Request::Replay(agent)) = self.app.input(input)
-            && let Some(feed) = &mut self.feed
-        {
-            feed.order(agent);
+        match self.app.input(input) {
+            Some(Request::Order(order)) => {
+                if let Some(feed) = &mut self.feed {
+                    feed.order(order);
+                }
+            }
+            Some(Request::Open(target)) => {
+                if let Err(problem) = crate::open::open(&target) {
+                    self.app.say(&problem);
+                }
+            }
+            None => {}
         }
         // Answer soon, not with the next planned frame.
         self.next = self.next.min(self.last + HAND);
@@ -357,6 +366,7 @@ fn key(code: KeyCode) -> Option<Key> {
         KeyCode::Tab => Key::World,
         KeyCode::KeyH => Key::History,
         KeyCode::F1 => Key::Help,
+        KeyCode::KeyW => Key::Waiting,
         KeyCode::KeyL => Key::Language,
         KeyCode::Escape => Key::Escape,
         KeyCode::Space => Key::Pause,

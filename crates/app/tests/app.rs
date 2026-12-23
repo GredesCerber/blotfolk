@@ -3,7 +3,12 @@
 use agent_guild::app::{App, Input, Key, MIN_SIZE, Mode, Pace, Request};
 use agent_guild::args::Panel;
 use agent_guild::demo::{Demo, LOOP, PICTURE_TIME};
-use guild_core::event::{AgentId, Millis, Role};
+use agent_guild::feed::Order;
+use agent_guild::open::Target;
+use agent_guild::report::Report;
+use agent_guild::ui::Command;
+use guild_claude::Who;
+use guild_core::event::*;
 use guild_core::model::Filter;
 use guild_core::stage::ActorId;
 use guild_gfx::Canvas;
@@ -285,6 +290,101 @@ fn the_demo_does_not_grow_for_ever() {
     );
 }
 
+/// A real chat (not the demo) that waits for its person.
+fn waiting_show(door: Door) -> (Show, ChatId) {
+    let mut show = Show::at(20, Lang::En);
+    show.app.mode = Mode::Live;
+    let chat = ChatId(77);
+    let place = Box::new(Whereabouts {
+        door,
+        needs_permission: true,
+        ..Whereabouts::default()
+    });
+    let kinds = [
+        EventKind::Chat {
+            chat,
+            project: "bakery".into(),
+            title: "Bread plan".into(),
+        },
+        EventKind::ChatAt { chat, place },
+        EventKind::ChatState {
+            chat,
+            state: ChatState::Asking,
+        },
+    ];
+    let events: Vec<Event> = kinds.map(|k| Event::new(show.now, k)).into();
+    show.app.begin(&events);
+    show.draw();
+    (show, chat)
+}
+
+#[test]
+fn one_click_opens_the_chat_that_waits() {
+    let door = Door::App("local_01234567-89ab-cdef-0123-456789abcdef".into());
+    let open = Some(Request::Open(Target::Chat(door.clone())));
+    let (mut show, chat) = waiting_show(door);
+    // On top of the left column.
+    assert_eq!(show.click(40, 24 + 26), open);
+    // The raised hand in the house.
+    let (dx, dy) = scene_corner();
+    let lead = show.app.stage.actor(ActorId::Lead(chat)).unwrap().clone();
+    assert!(lead.asking);
+    let (x, y) = (dx + lead.x as i32, dy + lead.y as i32 - 38);
+    assert_eq!(show.click(x, y), open);
+    // The key.
+    assert_eq!(show.key(Key::Waiting), open);
+    assert_eq!(show.app.panel, Panel::None, "nothing else happened");
+}
+
+#[test]
+fn a_chat_in_a_terminal_is_explained_not_opened() {
+    let (mut show, _) = waiting_show(Door::Terminal);
+    assert_eq!(show.click(40, 24 + 26), None);
+    assert!(show.app.notice.is_some());
+    show.run(6);
+    assert!(show.app.notice.is_none(), "and the message goes away");
+}
+
+#[test]
+fn a_result_is_read_and_its_links_are_opened() {
+    let mut show = Show::at(60, Lang::En);
+    show.app.mode = Mode::Live;
+    let agent = AgentId::of("demo-past-2");
+    show.app.select(Some(ActorId::Worker(agent)));
+    show.draw();
+    let button = show.app.places(&Command::Read(Who::Agent(agent)));
+    let request = show.click(button[0].x + 5, button[0].y + 5);
+    let who = Who::Agent(agent);
+    assert_eq!(request, Some(Request::Order(Order::Said(who, "".into()))));
+    let long = format!("See https://example.org/x\n{}", "word \n".repeat(200));
+    show.app.read(who, Some(Report::new(&long, "")));
+    show.draw();
+    let link = show.app.places(&Command::Link(0));
+    let page = Target::Web("https://example.org/x".to_string());
+    assert_eq!(
+        show.click(link[0].x + 3, link[0].y + 3),
+        Some(Request::Open(page))
+    );
+    for _ in 0..200 {
+        show.app.input(Input::Wheel(-3.0));
+    }
+    show.draw();
+    let end = show.app.reading.as_ref().unwrap().scroll;
+    assert!(end > 100 && end < 2300, "{end}");
+    show.key(Key::Escape);
+    assert!(show.app.reading.is_none(), "the text is dropped");
+    show.app.read(who, Some(Report::new("late", "")));
+    assert!(show.app.reading.is_none(), "a late answer opens nothing");
+}
+
+#[test]
+fn the_demo_opens_nothing() {
+    let mut show = Show::at(45, Lang::Ru);
+    assert!(!show.app.guild.waiting().is_empty());
+    assert_eq!(show.key(Key::Waiting), None);
+    assert!(show.app.notice.is_some());
+}
+
 #[test]
 fn history_asks_for_a_replay() {
     let mut show = Show::at(30, Lang::En);
@@ -312,7 +412,7 @@ fn history_asks_for_a_replay() {
         show.app.select(Some(ActorId::Worker(ended)));
         show.draw();
     }
-    assert_eq!(asked, Some(Request::Replay(ended)));
+    assert_eq!(asked, Some(Request::Order(Order::Replay(ended))));
 }
 
 #[test]

@@ -2,16 +2,21 @@
 
 use std::sync::Arc;
 
-use guild_core::event::{AgentId, ChatId, Event, EventKind, Millis};
+use guild_claude::Who;
+use guild_core::event::{AgentId, ChatId, Door, Event, EventKind, Millis};
 use guild_core::layout;
 use guild_core::model::{Filter, Guild};
 use guild_core::stage::{ActorId, Stage};
 use guild_gfx::Canvas;
 use guild_gfx::canvas::{Rect, alpha, rgb};
-use guild_kit::scene::{Marks, Painter, actor_at};
+use guild_kit::scene::{Marks, Painter, actor_at, raised_hand_at};
 use guild_kit::{Lang, World};
 
 use crate::args::Panel;
+use crate::feed::Order;
+use crate::open::Target;
+use crate::report::{Link, Report, Tone};
+use crate::text::labels;
 use crate::ui::{self, Command, Hit};
 
 /// The smallest canvas the panels fit on.
@@ -62,6 +67,7 @@ pub enum Key {
     History,
     Language,
     Escape,
+    Waiting,
     Pause,
     Up,
     Down,
@@ -70,8 +76,19 @@ pub enum Key {
 /// What the host has to do after an input.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Request {
-    /// Load all events of this run and give them to [`App::play`].
-    Replay(AgentId),
+    /// Fetch this; the answer comes to [`App::play`] or [`App::read`].
+    Order(Order),
+    /// Open this outside of the window.
+    Open(Target),
+}
+
+/// The sheet with somebody's last message.
+pub struct Reading {
+    pub who: Who,
+    /// `None` while it is being fetched.
+    pub report: Option<Report>,
+    pub lines: Vec<(Tone, String)>,
+    pub scroll: i32,
 }
 
 /// A finished run shown again from its events.
@@ -93,6 +110,9 @@ pub struct Replay {
 
 /// How long one world wipes away the other.
 const WIPE: f32 = 0.7;
+
+/// How long a short message stays.
+const NOTICE: f32 = 4.0;
 
 const REPLAY_TAIL: f32 = 16.0;
 pub const SPEEDS: [f32; 7] = [1.0, 2.0, 5.0, 10.0, 20.0, 60.0, 180.0];
@@ -209,6 +229,9 @@ pub struct App {
     /// The run whose replay could not be loaded.
     pub no_replay: Option<AgentId>,
     pub mouse: Option<(i32, i32)>,
+    pub reading: Option<Reading>,
+    /// A short message at the bottom and the seconds it has left.
+    pub notice: Option<(String, f32)>,
     worlds: [&'static dyn World; 2],
     painters: [Option<Painter>; 2],
     /// Everything around the scene, kept until the size or the world changes.
@@ -246,6 +269,8 @@ impl App {
             loading: None,
             no_replay: None,
             mouse: None,
+            reading: None,
+            notice: None,
             worlds: [&OFFICE, &DND],
             painters: [None, None],
             base: None,
@@ -311,6 +336,10 @@ impl App {
         if let Some((_, age)) = &mut self.wipe {
             *age += dt;
         }
+        if let Some((_, left)) = &mut self.notice {
+            *left -= dt;
+        }
+        self.notice.take_if(|(_, left)| *left <= 0.0);
         self.wipe.take_if(|(_, age)| *age >= WIPE);
         self.stage.sync(&self.guild, &self.filter);
         self.stage.tick(dt);
@@ -371,11 +400,21 @@ impl App {
                 if let Some(command) = hit.map(|h| h.command.clone()) {
                     return self.command(command, x);
                 }
+                if self.scene.contains(x, y)
+                    && let Some(id) =
+                        raised_hand_at(self.view().1, x - self.scene.x, y - self.scene.y)
+                {
+                    return self.command(Command::OpenChat(id), x);
+                }
                 let picked = self.actor_under(x, y);
                 self.select(picked);
             }
             Input::Wheel(lines) => {
                 let step = (-lines * 26.0) as i32;
+                if let Some(reading) = &mut self.reading {
+                    reading.scroll = (reading.scroll + step).max(0);
+                    return None;
+                }
                 if self.panel == Panel::History
                     && self.mouse.is_some_and(|(x, _)| x >= ui::SIDE_WIDTH)
                 {
@@ -391,6 +430,7 @@ impl App {
                     Key::History => Command::History,
                     Key::Language => Command::Language,
                     Key::Escape => Command::Close,
+                    Key::Waiting => Command::NextWaiting,
                     Key::Pause => Command::Pause,
                     Key::Up => return self.input(Input::Wheel(1.0)),
                     Key::Down => return self.input(Input::Wheel(-1.0)),
@@ -437,6 +477,43 @@ impl App {
                 self.set_filter(filter);
             }
             Command::Select(id) => self.select(Some(id)),
+            Command::OpenChat(id) => {
+                let door = self.guild.chats.get(&id).map(|c| c.at.door.clone());
+                return self.leave(Target::Chat(door.unwrap_or_default()));
+            }
+            Command::NextWaiting => {
+                let first = self.guild.waiting().first().map(|c| c.id);
+                if let Some(id) = first {
+                    return self.command(Command::OpenChat(id), x);
+                }
+            }
+            Command::Read(who) => {
+                self.reading = Some(Reading {
+                    who,
+                    report: None,
+                    lines: Vec::new(),
+                    scroll: 0,
+                });
+                let chat = match who {
+                    Who::Agent(id) => self.guild.agents.get(&id).map(|a| a.intro.chat),
+                    Who::Chat(id) => Some(id),
+                };
+                let folder = chat
+                    .and_then(|c| self.guild.chats.get(&c))
+                    .map(|c| c.at.folder.clone());
+                let order = Order::Said(who, folder.unwrap_or_default());
+                return Some(Request::Order(order));
+            }
+            Command::Link(n) => {
+                let links = self.reading.as_ref().and_then(|r| r.report.as_ref());
+                let target = match links.and_then(|r| r.links.get(n)) {
+                    Some(Link::Web { url, .. }) => Target::Web(url.clone()),
+                    Some(Link::File { path, .. }) => Target::File(path.clone()),
+                    None => return None,
+                };
+                return self.leave(target);
+            }
+            Command::Close if self.reading.is_some() => self.reading = None,
             Command::Close => {
                 if self.panel != Panel::None {
                     self.panel = Panel::None;
@@ -453,7 +530,7 @@ impl App {
             }
             Command::Replay(agent) => {
                 self.loading = Some(agent);
-                return Some(Request::Replay(agent));
+                return Some(Request::Order(Order::Replay(agent)));
             }
             Command::Pause => {
                 if let Some(r) = &mut self.replay {
@@ -484,6 +561,46 @@ impl App {
             }
         }
         None
+    }
+
+    /// Something is to be opened outside. The demo has nothing real to open.
+    fn leave(&mut self, target: Target) -> Option<Request> {
+        let label = labels(self.lang);
+        if self.mode == Mode::Demo {
+            self.say(label.only_demo);
+            return None;
+        }
+        if matches!(target, Target::Chat(Door::Terminal | Door::Closed)) {
+            self.say(label.in_terminal);
+            return None;
+        }
+        Some(Request::Open(target))
+    }
+
+    /// Shows a short message for a few seconds.
+    pub fn say(&mut self, text: &str) {
+        self.notice = Some((text.to_string(), NOTICE));
+    }
+
+    /// The sheet with a made-up result, for pictures.
+    pub fn show_demo_result(&mut self, agent: AgentId) {
+        let demo = crate::demo::Demo::new(self.now, self.lang);
+        let who = Who::Agent(agent);
+        self.command(Command::Read(who), 0);
+        self.read(who, Some(demo.said(who)));
+    }
+
+    /// The answer to a request to read; ignored when the sheet was closed meanwhile.
+    pub fn read(&mut self, who: Who, report: Option<Report>) {
+        let label = labels(self.lang);
+        if let Some(reading) = self.reading.as_mut().filter(|r| r.who == who) {
+            let report = report.unwrap_or_else(|| Report {
+                text: label.nothing_said.to_string(),
+                links: Vec::new(),
+            });
+            reading.lines = report.lines(ui::READING_WIDTH);
+            reading.report = Some(report);
+        }
     }
 
     pub fn set_filter(&mut self, filter: Filter) {
@@ -519,6 +636,12 @@ impl App {
             return None;
         }
         actor_at(self.view().1, x - self.scene.x, y - self.scene.y)
+    }
+
+    /// Where a command can be clicked now, for tests.
+    pub fn places(&self, command: &Command) -> Vec<Rect> {
+        let same = |h: &&Hit| h.command == *command;
+        self.hits.iter().filter(same).map(|h| h.area).collect()
     }
 
     /// A click at this point would do something.
@@ -594,6 +717,9 @@ impl App {
         // The panels know how far their lists go.
         self.projects_scroll = drawn.projects_scroll;
         self.history_scroll = drawn.history_scroll;
+        if let Some(reading) = &mut self.reading {
+            reading.scroll = drawn.reading_scroll;
+        }
         self.size = (c.width(), c.height());
         if let Some((old, age)) = &self.wipe
             && self.size == (old.width(), old.height())

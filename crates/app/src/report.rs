@@ -1,0 +1,301 @@
+//! The last message of an agent or a chat, made ready for the reading sheet: plain lines
+//! and the links and files it names. It lives only while the sheet is open.
+
+use std::path::{Path, PathBuf};
+
+use guild_gfx::font;
+
+/// Something in the text that can be opened.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Link {
+    /// Always `https://`.
+    Web { label: String, url: String },
+    /// An existing file or folder; it is shown in Explorer, never run.
+    File { label: String, path: PathBuf },
+}
+
+impl Link {
+    pub fn label(&self) -> &str {
+        match self {
+            Link::Web { label, .. } | Link::File { label, .. } => label,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    Plain,
+    Heading,
+    Code,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Report {
+    pub text: String,
+    pub links: Vec<Link>,
+}
+
+const MOST_LINKS: usize = 10;
+
+impl Report {
+    /// Looks for links and for files that exist, relative ones in `folder`.
+    pub fn new(text: &str, folder: &str) -> Self {
+        let mut links = Vec::new();
+        for url in urls(text) {
+            let link = Link::Web {
+                label: name_of(&url),
+                url,
+            };
+            if !links.contains(&link) {
+                links.push(link);
+            }
+        }
+        // Pull requests first: they are what one opens most.
+        links.sort_by_key(|l| !l.label().starts_with("PR "));
+        for path in paths(text, folder) {
+            let known = |l: &Link| matches!(l, Link::File { path: p, .. } if *p == path);
+            if !links.iter().any(known) {
+                let label = path.file_name().unwrap_or(path.as_os_str());
+                links.push(Link::File {
+                    label: label.to_string_lossy().into_owned(),
+                    path,
+                });
+            }
+        }
+        links.truncate(MOST_LINKS);
+        Self {
+            text: text.to_string(),
+            links,
+        }
+    }
+
+    /// The text as lines not wider than `width`, without the signs of Markdown.
+    pub fn lines(&self, width: i32) -> Vec<(Tone, String)> {
+        let mut out = Vec::new();
+        let mut code = false;
+        for raw in self.text.lines() {
+            let line = raw.trim_end();
+            if line.trim_start().starts_with("```") {
+                code = !code;
+                continue;
+            }
+            if code {
+                wrap(line, width, Tone::Code, "", &mut out);
+                continue;
+            }
+            let start = line.trim_start();
+            let title = start.trim_start_matches('#');
+            if title.len() < start.len() && title.starts_with(' ') {
+                if out.last().is_some_and(|(_, line)| !line.is_empty()) {
+                    out.push((Tone::Plain, String::new()));
+                }
+                wrap(&clean(title.trim()), width, Tone::Heading, "", &mut out);
+                continue;
+            }
+            let indent = "  ".repeat(((line.len() - start.len()) / 2).min(4));
+            let bullet = ["- ", "* ", "+ "]
+                .iter()
+                .find_map(|b| start.strip_prefix(b));
+            match bullet {
+                Some(rest) => {
+                    let text = format!("{indent}• {}", clean(rest));
+                    wrap(&text, width, Tone::Plain, &format!("{indent}  "), &mut out);
+                }
+                None => wrap(&clean(line), width, Tone::Plain, &indent, &mut out),
+            }
+        }
+        out
+    }
+}
+
+/// Without the stars of bold text, back quotes and the address part of links.
+fn clean(line: &str) -> String {
+    let line = line.replace("**", "").replace('`', "");
+    let mut out = String::with_capacity(line.len());
+    let mut rest = line.as_str();
+    while let Some(open) = rest.find('[') {
+        let link = rest[open..].find("](").and_then(|middle| {
+            let end = rest[open + middle..].find(')')?;
+            Some((open + middle, open + middle + end))
+        });
+        match link {
+            Some((middle, end)) => {
+                out.push_str(&rest[..open]);
+                out.push_str(&rest[open + 1..middle]);
+                rest = &rest[end + 1..];
+            }
+            None => break,
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Puts words into lines; `next` begins every line after the first.
+fn wrap(text: &str, width: i32, tone: Tone, next: &str, out: &mut Vec<(Tone, String)>) {
+    let lead: String = text.chars().take_while(|c| *c == ' ').collect();
+    let mut line = lead;
+    let mut used = font::width(&line);
+    let mut empty = true;
+    for word in text.split_whitespace() {
+        let w = font::width(word);
+        if !empty && used + 4 + w > width {
+            out.push((tone, std::mem::replace(&mut line, next.to_string())));
+            empty = true;
+        }
+        if !empty {
+            line.push(' ');
+        }
+        if w > width {
+            // A word longer than a line: a path or an address.
+            for c in word.chars() {
+                line.push(c);
+                if font::width(&line) > width {
+                    line.pop();
+                    out.push((tone, std::mem::replace(&mut line, next.to_string())));
+                    line.push(c);
+                }
+            }
+        } else {
+            line.push_str(word);
+        }
+        used = font::width(&line);
+        empty = false;
+    }
+    out.push((tone, line));
+}
+
+fn urls(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for (at, _) in text.match_indices("https://") {
+        let end = |c: char| c.is_whitespace() || "<>\"'`)]}|\\*".contains(c) || c.is_control();
+        let url = text[at..].split(end).next().unwrap_or_default();
+        let url = url.trim_end_matches(['.', ',', ';', ':', '!', '?']);
+        if url.len() > "https://a.b".len() && !out.iter().any(|u| u == url) {
+            out.push(url.to_string());
+        }
+    }
+    out
+}
+
+/// A short name of an address: `PR owner/repo#12` or the site and the last part.
+fn name_of(url: &str) -> String {
+    let rest = url.trim_start_matches("https://");
+    let parts: Vec<&str> = rest
+        .split(['/', '#', '?'])
+        .filter(|p| !p.is_empty())
+        .collect();
+    match parts[..] {
+        ["github.com", _, repo, "pull", n, ..] => format!("PR {repo}#{n}"),
+        ["github.com", _, repo, "issues", n, ..] => format!("{repo}#{n}"),
+        ["github.com", _, repo, "commit", id, ..] => {
+            format!("{repo} {}", id.chars().take(7).collect::<String>())
+        }
+        [site, .., last] => format!("{site} … {last}"),
+        [site] => site.to_string(),
+        [] => rest.to_string(),
+    }
+}
+
+fn paths(text: &str, folder: &str) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    let edge = |c: char| c.is_whitespace() || "`\"'()[]<>|*,;".contains(c);
+    for word in text.split(edge) {
+        let word = word.trim_end_matches(['.', ':', '!', '?']);
+        if let Some(path) = existing(word, folder)
+            && !out.contains(&path)
+        {
+            out.push(path);
+            if out.len() == MOST_LINKS {
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// The path a word names, if there is such a file on this computer.
+fn existing(word: &str, folder: &str) -> Option<PathBuf> {
+    let has_slash = word.contains(['/', '\\']);
+    // Two slashes at the start mean another computer: never touch the network.
+    if word.len() < 4 || !has_slash || word.contains("://") || is_remote(word) || is_remote(folder)
+    {
+        return None;
+    }
+    let word = word.replace("%20", " ");
+    // `file.rs:12` and `file.rs:12:5` name a line.
+    let mut name = word.as_str();
+    while let Some((before, number)) = name.rsplit_once(':') {
+        if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
+            break;
+        }
+        name = before;
+    }
+    let path = Path::new(name);
+    let full = if path.is_absolute() {
+        path.to_path_buf()
+    } else if path.has_root() || folder.is_empty() {
+        return None;
+    } else {
+        Path::new(folder).join(path)
+    };
+    // One look for the name, with everything like `..` resolved.
+    let full = std::path::absolute(&full).ok()?;
+    (!is_remote(&full.to_string_lossy()) && full.exists()).then_some(full)
+}
+
+fn is_remote(path: &str) -> bool {
+    path.starts_with("\\\\") || path.starts_with("//")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn links_are_found_and_named() {
+        let text = "Done: https://github.com/ann/bakery/pull/12. See \
+            [the page](https://example.org/a/b), again https://github.com/ann/bakery/pull/12 \
+            and http://plain.example/x or file:///c:/x";
+        let report = Report::new(text, "");
+        let labels: Vec<&str> = report.links.iter().map(Link::label).collect();
+        assert_eq!(labels, ["PR bakery#12", "example.org … b"]);
+        assert!(report.links.iter().all(
+            |l| matches!(l, Link::Web { url, .. } if url.starts_with("https://") && !url.ends_with('.'))
+        ));
+    }
+
+    #[test]
+    fn only_existing_files_are_offered() -> std::io::Result<()> {
+        let dir = std::env::temp_dir().join(format!("guild-report-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("src"))?;
+        std::fs::write(dir.join("src/oven.rs"), "x")?;
+        let text =
+            "Changed `src/oven.rs:12`, src/none.rs and \\\\server\\share\\a.txt, //host/b.txt";
+        let report = Report::new(text, &dir.to_string_lossy());
+        let labels: Vec<&str> = report.links.iter().map(Link::label).collect();
+        assert_eq!(labels, ["oven.rs"]);
+        assert!(Report::new(text, "\\\\server\\share").links.is_empty());
+        std::fs::remove_dir_all(dir)
+    }
+
+    #[test]
+    fn markdown_becomes_plain_lines() {
+        let text = "## Result\n\n**Two** things:\n- first `one`\n- [second](https://a.example/x)\n```\nlet x = 1;\n```";
+        let lines = Report::new(text, "").lines(300);
+        let has = |tone, text: &str| lines.contains(&(tone, text.to_string()));
+        assert!(has(Tone::Heading, "Result"));
+        assert!(has(Tone::Plain, "Two things:"));
+        assert!(has(Tone::Plain, "• first one"));
+        assert!(has(Tone::Plain, "• second"));
+        assert!(has(Tone::Code, "let x = 1;"));
+    }
+
+    #[test]
+    fn long_text_fits_the_sheet() {
+        let text = format!("{} {}", "слово ".repeat(60), "x".repeat(400));
+        let lines = Report::new(&text, "").lines(200);
+        assert!(lines.len() > 5);
+        assert!(lines.iter().all(|(_, l)| font::width(l) <= 200));
+    }
+}

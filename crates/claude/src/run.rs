@@ -111,6 +111,10 @@ impl Run {
         self.started_at
     }
 
+    pub fn path(&self) -> &Path {
+        &self.source.path
+    }
+
     pub fn is_at(&self, path: &Path) -> bool {
         self.source.path == path
     }

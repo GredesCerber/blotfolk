@@ -5,7 +5,8 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
 use crate::event::{
-    Action, AgentId, AgentIntro, ChatId, ChatState, Event, EventKind, Millis, Outcome, Role, Tokens,
+    Action, AgentId, AgentIntro, ChatId, ChatState, Event, EventKind, Millis, Outcome, Role,
+    Tokens, Whereabouts,
 };
 
 /// How many recent actions the card can show.
@@ -22,6 +23,9 @@ pub struct Chat {
     pub state: ChatState,
     pub action: Action,
     pub seen: Millis,
+    /// When it got into its present state.
+    pub since: Millis,
+    pub at: Whereabouts,
 }
 
 /// One line of an agent's log.
@@ -184,6 +188,9 @@ impl Guild {
             }
             EventKind::ChatState { chat, state } => {
                 let c = self.chat_mut(*chat, at);
+                if c.state != *state {
+                    c.since = at;
+                }
                 c.state = *state;
                 c.seen = c.seen.max(at);
                 if *state != ChatState::Busy {
@@ -191,6 +198,9 @@ impl Guild {
                 } else if c.action == Action::Waiting {
                     c.action = Action::Thinking;
                 }
+            }
+            EventKind::ChatAt { chat, place } => {
+                self.chat_mut(*chat, at).at = (**place).clone();
             }
             EventKind::ChatDid { chat, action } => {
                 let c = self.chat_mut(*chat, at);
@@ -270,6 +280,8 @@ impl Guild {
             state: ChatState::Idle,
             action: Action::Waiting,
             seen: at,
+            since: at,
+            at: Whereabouts::default(),
         })
     }
 
@@ -340,6 +352,17 @@ impl Guild {
             }
             _ => true,
         });
+    }
+
+    /// Chats that wait for their person, the longest wait first.
+    pub fn waiting(&self) -> Vec<&Chat> {
+        let mut out: Vec<&Chat> = self
+            .chats
+            .values()
+            .filter(|c| c.state == ChatState::Asking)
+            .collect();
+        out.sort_by_key(|c| (c.since, c.id));
+        out
     }
 
     /// Projects with something to show since `since`, busiest first.

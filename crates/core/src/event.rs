@@ -226,6 +226,32 @@ pub enum ChatState {
     Closed,
 }
 
+/// Where a chat is open, so that its person can go there.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Door {
+    /// Its process is gone.
+    #[default]
+    Closed,
+    /// In the desktop app, under this id.
+    App(Arc<str>),
+    /// A background session that can be attached to by this id.
+    Background(Arc<str>),
+    /// In somebody's terminal: it cannot be reached from outside.
+    Terminal,
+}
+
+/// Where a chat lives. For actions only: nothing of it is shown.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Whereabouts {
+    pub door: Door,
+    /// The folder it works in.
+    pub folder: Arc<str>,
+    /// Id of the conversation.
+    pub session: Arc<str>,
+    /// It waits for a permission, not for an answer.
+    pub needs_permission: bool,
+}
+
 /// Token totals. Cache reads are kept apart: they dominate and cost little.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Tokens {
@@ -276,6 +302,11 @@ pub enum EventKind {
     ChatState {
         chat: ChatId,
         state: ChatState,
+    },
+    /// Where the chat can be reached. Sent again when something changes.
+    ChatAt {
+        chat: ChatId,
+        place: Box<Whereabouts>,
     },
     ChatDid {
         chat: ChatId,

@@ -1,6 +1,7 @@
 //! Puts a scene together: back, live things, actors behind furniture, furniture,
 //! the other actors, light, bubbles. The same order in every world.
 
+use guild_core::event::ChatId;
 use guild_core::layout::{FLOORS, HEIGHT, MONSTER_X, Place, WIDTH};
 use guild_core::stage::{Act, Actor, ActorId, Effect, Figure, Spark, Stage};
 use guild_gfx::Canvas;
@@ -186,6 +187,19 @@ fn hat_height(world: &dyn World, figure: Figure) -> i32 {
         .outfit(figure)
         .hat
         .map_or(0, |hat| (-hat.at.1 - 6).max(0))
+}
+
+/// The chat whose raised hand (the bubble that calls its person) is at this point.
+pub fn raised_hand_at(stage: &Stage, x: i32, y: i32) -> Option<ChatId> {
+    stage.actors.iter().filter(|a| a.asking).find_map(|a| {
+        let (ax, ay) = spot_of(a);
+        // Generous: the bubble hops, and hats differ in height.
+        let hit = Rect::new(ax - 9, ay - 52, 19, 26).contains(x, y);
+        match a.id {
+            ActorId::Lead(id) if hit => Some(id),
+            _ => None,
+        }
+    })
 }
 
 /// The actor at a point of the scene, the front one first.
