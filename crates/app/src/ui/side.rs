@@ -23,6 +23,7 @@ pub fn draw(ui: &mut Ui, app: &App, r: Rect) {
     ui.heading(r.x + 7, r.y + 4, words.projects);
     let projects = app.guild.projects(app.since());
     let open = app.open_project();
+    let working: u32 = projects.iter().map(|p| p.working).sum();
 
     let height: i32 = ROW
         + projects
@@ -36,8 +37,21 @@ pub fn draw(ui: &mut Ui, app: &App, r: Rect) {
                 }
             })
             .sum::<i32>();
+    let note = if app.lost {
+        labels(app.lang).lost
+    } else if app.backlog > 0 {
+        labels(app.lang).reading
+    } else if app.no_home {
+        labels(app.lang).no_claude
+    } else if working == 0 {
+        words.quiet
+    } else {
+        ""
+    };
+    let lines = wrap(note, r.w - 14, 2);
+    let foot = 6 + 11 * lines.len() as i32;
     // The list takes what it needs, the news get the rest.
-    let whole = Rect::new(r.x + 3, r.y + 18, r.w - 6, r.h - 44);
+    let whole = Rect::new(r.x + 3, r.y + 18, r.w - 6, r.h - 18 - foot);
     let least = 18 + 4 * NEWS_ROW;
     let list = Rect {
         h: height.min(whole.h - least),
@@ -48,7 +62,6 @@ pub fn draw(ui: &mut Ui, app: &App, r: Rect) {
 
     ui.hit(r, Command::Nothing);
     let mut y = list.y - scroll;
-    let working = projects.iter().map(|p| p.working).sum();
     let all = Rect::new(list.x, y, list.w, ROW - 1);
     row(
         ui,
@@ -96,18 +109,6 @@ pub fn draw(ui: &mut Ui, app: &App, r: Rect) {
         Rect::new(whole.x, top, whole.w, whole.bottom() - top),
     );
 
-    let note = if app.lost {
-        labels(app.lang).lost
-    } else if app.backlog > 0 {
-        labels(app.lang).reading
-    } else if app.no_home {
-        labels(app.lang).no_claude
-    } else if working == 0 {
-        words.quiet
-    } else {
-        ""
-    };
-    let lines = wrap(note, r.w - 14, 2);
     let top = r.bottom() - 3 - 11 * lines.len() as i32;
     for (i, line) in lines.iter().enumerate() {
         ui.c.text(r.x + 7, top + 11 * i as i32, line, ui.ink.dim);

@@ -194,7 +194,9 @@ pub fn spot_at(place: Place, index: usize) -> Spot {
             } else {
                 RIGHT_ROOM
             };
-            let aside = 9 * i32::try_from(row).unwrap_or(1).min(WIDTH);
+            // Between the regular spots: first in the middle, then at the quarters.
+            let gap = all.get(1).map_or(20, |next| (next.x - all[0].x).abs());
+            let aside = [gap * 3 / 4, gap / 2, gap / 4][row % 3];
             Spot {
                 x: (base.x + aside).clamp(first + 8, last - 8),
                 behind: false,
@@ -225,7 +227,7 @@ mod tests {
         let extra = spot_at(Place::Write, n);
         assert!(spot_at(Place::Write, 0).behind);
         assert!(!extra.behind);
-        assert_eq!(extra.x, spots(Place::Write)[0].x + 9);
+        assert_eq!(extra.x, spots(Place::Write)[0].x + 15);
         for place in Place::ALL {
             for index in [5, 30, 200, usize::MAX] {
                 let x = spot_at(place, index).x;
