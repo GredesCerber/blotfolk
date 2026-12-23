@@ -89,6 +89,11 @@ impl Source {
         size.saturating_sub(self.cursor.seen)
     }
 
+    /// The file is shorter than what was read of it: it was written anew.
+    pub fn is_beyond(&self, size: u64) -> bool {
+        self.cursor.seen > size
+    }
+
     /// Lets go of the file; the place is remembered.
     pub fn close(&mut self) {
         self.file = None;

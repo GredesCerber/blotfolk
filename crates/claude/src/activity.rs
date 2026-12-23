@@ -2,13 +2,14 @@
 
 use guild_core::event::{Action, Outcome, Tokens};
 
+use crate::check::Check;
 use crate::line::{Answer, Reply, Row};
 
 /// A tool call without a result yet.
 #[derive(Debug)]
 struct Pending {
     id: u64,
-    check: bool,
+    check: Check,
     report: bool,
 }
 
@@ -30,7 +31,7 @@ pub enum Last {
 pub struct Change {
     /// Thinking began.
     pub thinks: bool,
-    /// Results of tests, lints and builds.
+    /// Results of tests, lints and builds, as far as they are certain.
     pub checks: Vec<bool>,
 }
 
@@ -49,6 +50,12 @@ impl Activity {
     /// A command is running, or somebody else is waited for.
     pub fn is_waiting(&self) -> bool {
         !self.pending.is_empty()
+    }
+
+    /// The next results have to be searched for words like `1 failed`.
+    pub fn wants_reports(&self) -> bool {
+        let lost = |p: &Pending| matches!(p.check, Check::Hidden | Check::Partly);
+        self.pending.iter().any(lost)
     }
 
     /// The work goes on after an end: whatever comes next is news.
@@ -120,7 +127,15 @@ impl Activity {
         if tool.report && !answer.failed {
             self.last = Last::Finished;
         }
-        (tool.check && !answer.refused).then_some(!answer.failed)
+        if answer.unknown {
+            return None;
+        }
+        match tool.check {
+            Check::No => None,
+            Check::Telling => Some(!answer.failed),
+            Check::Partly if answer.failed => Some(false),
+            Check::Hidden | Check::Partly => answer.report,
+        }
     }
 }
 

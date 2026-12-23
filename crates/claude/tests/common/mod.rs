@@ -309,6 +309,18 @@ pub fn full_story(events: &[Event], id: AgentId) -> Vec<String> {
     out
 }
 
+/// Polls twice a minute, as if the app was running all the time.
+pub fn watch(reader: &mut Reader, from: Millis, to: Millis) -> Vec<Event> {
+    let mut events = Vec::new();
+    let mut now = from;
+    while now < to {
+        events.extend(reader.poll(now, PLENTY));
+        now += 30 * SEC;
+    }
+    events.extend(reader.poll(to, PLENTY));
+    events
+}
+
 /// Times must not go back within an agent.
 pub fn assert_ordered(events: &[Event], id: AgentId) {
     let mut last = Millis::MIN;

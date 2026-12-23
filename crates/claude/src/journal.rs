@@ -53,6 +53,9 @@ impl Journal {
     /// Reads what was added. Returns the bytes read.
     pub fn poll(&mut self, feed: &mut Feed, limit: u64) -> u64 {
         self.size = Stamp::of(&self.source.path).map_or(0, |s| s.size);
+        if self.source.is_beyond(self.size) {
+            self.source = Source::new(std::mem::take(&mut self.source.path));
+        }
         if self.unread() == 0 {
             return 0;
         }
@@ -66,6 +69,8 @@ impl Journal {
                 true
             },
         );
+        // Small and rarely written: not worth an open file.
+        self.source.close();
         let read = read.unwrap_or(0);
         if read == 0 {
             // It cannot be read now; the next round tries again.

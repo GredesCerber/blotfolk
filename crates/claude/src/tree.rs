@@ -251,7 +251,7 @@ impl Home {
         }
         let mut flows = std::mem::take(&mut self.flows);
         for flow in &mut flows {
-            if let Some(entries) = flow.list(false) {
+            if let Some(entries) = flow.list(force) {
                 self.collect(&entries, Some(&flow.path), out);
             }
         }

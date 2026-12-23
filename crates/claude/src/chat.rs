@@ -15,14 +15,18 @@ use crate::sessions::Session;
 const TAIL: u64 = 256 * 1024;
 /// The first working folder is within the first lines.
 const HEAD: u64 = 256 * 1024;
-/// So many looks in a row without a process mean that the chat is closed.
-const GONE_AFTER: u8 = 2;
+/// A chat without a process for this long is closed. For a moment its file can be
+/// missing while it is being replaced.
+const GONE_AFTER: Millis = 3_000;
+/// One that was silent for this long before the first look was closed already.
+const LONG_CLOSED: Millis = 60_000;
 
 pub struct Chat {
     id: ChatId,
     pub live: Option<Session>,
     was_live: bool,
-    missed: u8,
+    /// Since when there is no process.
+    missing_since: Option<Millis>,
     /// It has an agent that was told about.
     pub has_agents: bool,
     project: Option<Arc<str>>,
@@ -47,7 +51,7 @@ impl Chat {
             id,
             live: None,
             was_live: false,
-            missed: 0,
+            missing_since: None,
             has_agents: false,
             project: None,
             title: "".into(),
@@ -65,10 +69,10 @@ impl Chat {
     }
 
     /// One look at the list of processes.
-    pub fn update(&mut self, session: Option<Session>, names: &mut Names) {
+    pub fn update(&mut self, session: Option<Session>, now: Millis, names: &mut Names) {
         match &session {
             Some(s) => {
-                self.missed = 0;
+                self.missing_since = None;
                 self.was_live = true;
                 self.seen = self.seen.max(s.since);
                 if self.project.is_none() && !s.cwd.is_empty() {
@@ -79,13 +83,17 @@ impl Chat {
                     self.custom_title = true;
                 }
             }
-            None => self.missed = self.missed.saturating_add(1),
+            None => {
+                self.missing_since.get_or_insert(now);
+            }
         }
         self.live = session;
     }
 
-    pub fn is_gone(&self) -> bool {
-        self.missed >= GONE_AFTER
+    pub fn is_gone(&self, now: Millis) -> bool {
+        self.missing_since.is_some_and(|since| {
+            now - since >= GONE_AFTER || (!self.was_live && since - self.seen >= LONG_CLOSED)
+        })
     }
 
     pub fn is_busy(&self) -> bool {
@@ -153,6 +161,9 @@ impl Chat {
             return 0;
         };
         self.size = Stamp::of(&file).map_or(0, |s| s.size);
+        if self.source.as_ref().is_some_and(|s| s.is_beyond(self.size)) {
+            self.source = None;
+        }
         if limit == 0 || self.unread() == 0 {
             return 0;
         }
@@ -165,6 +176,9 @@ impl Chat {
         if read == 0 {
             // It cannot be read now; the next round tries again.
             self.size = 0;
+            if self.live.is_none() {
+                self.source = None;
+            }
         }
         read
     }
@@ -213,7 +227,7 @@ impl Chat {
         }
         let state = match &self.live {
             Some(session) => session.state,
-            None if self.is_gone() => ChatState::Closed,
+            None if self.is_gone(now) => ChatState::Closed,
             None => return,
         };
         let at = self.live.as_ref().map_or(now, |s| s.since.min(now));

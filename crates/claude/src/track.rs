@@ -50,6 +50,7 @@ pub fn verdict(last: Last, signs: &Signs) -> Option<Outcome> {
     if signs.finished {
         return match last {
             Last::Broken(outcome) => Some(outcome),
+            Last::Interrupted => Some(Outcome::Stopped),
             Last::Nothing | Last::Working if quiet < SETTLE => None,
             _ => Some(Outcome::Done),
         };
@@ -171,6 +172,7 @@ mod tests {
             (Working, false, true, true, 0, Some(Done)),
             (limit, false, true, false, 0, Some(Limit)),
             (Broken(Failed), false, true, false, 0, Some(Failed)),
+            (Interrupted, false, true, false, 0, Some(Stopped)),
             (limit, false, false, false, 100, None),
             (limit, false, false, false, 121, Some(Limit)),
             (limit, false, false, true, 0, Some(Limit)),

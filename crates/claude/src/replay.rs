@@ -1,6 +1,6 @@
 //! A run told again from its beginning.
 
-use guild_core::event::{AgentId, Event, EventKind};
+use guild_core::event::{AgentId, Event, EventKind, Millis};
 
 use crate::chat::Chat;
 use crate::feed::Feed;
@@ -16,7 +16,7 @@ impl Reader {
         let (mut feed, mut names) = (Feed::default(), Names::default());
         let mut run = known.fresh();
         run.look();
-        if run.unread() > 0 && run.read(&mut feed, &mut names, u64::MAX) == 0 {
+        if run.unread() > 0 && run.read(&mut feed, &mut names, u64::MAX, self.now) == 0 {
             return None;
         }
         let journal = known.flow.as_ref().and_then(|f| self.journals.get(f));
@@ -26,6 +26,7 @@ impl Reader {
             result: journal.is_some_and(|j| j.done.contains(&agent)),
             note: journal.and_then(|j| j.notes.get(&agent)),
             outcome: known.told_end(),
+            silent_since: Millis::MIN,
         };
         let mut events = Vec::new();
         run.tell(&around, &mut names, &mut events);
@@ -47,6 +48,7 @@ impl Reader {
             title,
         };
         events.insert(0, Event::new(run.started_at(), chat));
+        feed.wipe();
         Some(events)
     }
 }

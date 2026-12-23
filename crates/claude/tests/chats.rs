@@ -41,10 +41,13 @@ fn a_live_chat_and_its_states() {
     assert_eq!(chat_story(&events, CHAT), ["Busy", "did Running"]);
 
     home.close_process(1);
-    assert!(reader.poll(T0 + 30 * SEC, PLENTY).is_empty());
-    let events = reader.poll(T0 + 31 * SEC, PLENTY);
+    for i in 0..30 {
+        let events = reader.poll(T0 + 30 * SEC + i * 90, PLENTY);
+        assert!(events.is_empty(), "the file may be missing for a moment");
+    }
+    let events = reader.poll(T0 + 33 * SEC, PLENTY);
     assert_eq!(chat_story(&events, CHAT), ["Closed"]);
-    assert_eq!(events.first().map(|e| e.at), Some(T0 + 31 * SEC));
+    assert_eq!(events.first().map(|e| e.at), Some(T0 + 33 * SEC));
 
     // The person opens it again.
     home.session(7, CHAT, "idle", T0 + 60 * SEC);
@@ -86,15 +89,16 @@ fn a_closed_chat_is_described_by_its_transcript() {
     a.scout(T0, json!({"finished": true})).working(T0 - MIN);
     let mut reader = home.reader();
     let mut events = reader.poll(T0 + MIN, PLENTY);
-    events.extend(reader.poll(T0 + MIN + SEC, PLENTY));
     assert_eq!(chat_story(&events, CHAT), ["chat bakery/Bread", "Closed"]);
+    events = reader.poll(T0 + MIN + SEC, PLENTY);
+    assert!(events.is_empty());
 
     // Without a transcript only the agent knows the folder.
     let mut b = home.agent(CHAT2, "b1");
     b.cwd = "/code/mill/.claude/worktrees/calm-fox/src".into();
     b.scout(T0, json!({"finished": true})).working(T0 - MIN);
     let events = home.reader().poll(T0 + MIN, PLENTY);
-    assert_eq!(chat_story(&events, CHAT2), ["chat mill/"]);
+    assert_eq!(chat_story(&events, CHAT2), ["chat mill/", "Closed"]);
 }
 
 #[test]

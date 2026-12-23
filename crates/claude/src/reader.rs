@@ -9,6 +9,7 @@ use guild_core::event::{AgentId, ChatId, ChatState, Event, EventKind, Millis, Ro
 use crate::chat::Chat;
 use crate::feed::{CHUNK, Feed, Stamp};
 use crate::journal::Journal;
+use crate::meta::Meta;
 use crate::names::Names;
 use crate::run::{Around, Run, Stage};
 use crate::sessions::Sessions;
@@ -21,6 +22,8 @@ const META_SIZE: u64 = 1024;
 const MINUTE: Millis = 60_000;
 /// A chat that became idle this recently may have started an agent before.
 const JUST_NOW: Millis = 15_000;
+/// Rounds come every second or faster; a longer pause was a sleeping laptop.
+const PAUSE: Millis = MINUTE;
 /// An agent that waits for the model is given up after this much silence.
 const LOST_REQUEST: Millis = 30 * MINUTE;
 /// An agent that waits for a tool is given up when its whole chat is this silent.
@@ -30,6 +33,9 @@ pub struct Reader {
     since: Millis,
     /// Time of the last round.
     pub(crate) now: Millis,
+    /// When the rounds began again after a pause: the laptop slept. The silence
+    /// before says nothing about the agents.
+    awake_since: Millis,
     feed: Feed,
     names: Names,
     sessions: Sessions,
@@ -50,7 +56,8 @@ impl Reader {
     pub fn new(home: PathBuf, since: Millis) -> Reader {
         Reader {
             since,
-            now: since,
+            now: Millis::MAX,
+            awake_since: Millis::MIN,
             feed: Feed::default(),
             names: Names::default(),
             sessions: Sessions::new(home.join("sessions")),
@@ -68,6 +75,9 @@ impl Reader {
     /// agents first, then chats, then finished runs, newest first. Returns the new
     /// events, ordered by time within an agent.
     pub fn poll(&mut self, now: Millis, budget: u64) -> Vec<Event> {
+        if now.saturating_sub(self.now) > PAUSE {
+            self.awake_since = now;
+        }
         self.now = now;
         let mut left = budget;
         let mut out = Vec::new();
@@ -80,7 +90,7 @@ impl Reader {
             // The first time round every live agent gets a share.
             let mut waiting = if again { 1 } else { live.len() as u64 };
             for id in &live {
-                let unread = self.runs.get(id).is_some_and(|r| r.unread() > 0);
+                let unread = self.runs.get(id).is_some_and(|r| r.is_readable(now));
                 if again && !(unread && left > 0) {
                     continue;
                 }
@@ -111,6 +121,7 @@ impl Reader {
     /// Bytes of already known files still to be read; 0 when everything is up to date.
     pub fn backlog(&self) -> u64 {
         let runs = self.open.iter().filter_map(|id| self.runs.get(id));
+        let runs = runs.filter(|r| !r.is_blocked());
         let chats = self.chats.values();
         let metas = self.uncounted.as_ref().map_or(0, Vec::len) as u64;
         runs.map(Run::unread).sum::<u64>()
@@ -125,12 +136,12 @@ impl Reader {
         for (id, chat) in &mut self.chats {
             let session = live.remove(id);
             if session.is_some() || self.sessions.known {
-                chat.update(session, &mut self.names);
+                chat.update(session, self.now, &mut self.names);
             }
         }
         for (id, session) in live {
             let mut chat = Chat::new(id);
-            chat.update(Some(session), &mut self.names);
+            chat.update(Some(session), self.now, &mut self.names);
             self.chats.insert(id, chat);
         }
     }
@@ -168,15 +179,24 @@ impl Reader {
         let mut told_until = None;
         if let Some(run) = self.runs.get_mut(&id) {
             let same = run.is_at(&found.path);
-            let longer = found.stamp.size > run.stamp.size;
-            // A forked chat gets copies of the files of its agents. The run is the
-            // longest one, and of equal ones the original.
-            let original = !run.is_started() && found.stamp.size == run.stamp.size;
-            if !longer && (same || !original || found.stamp.written >= run.stamp.written) {
-                return;
-            }
-            if same && found.stamp.written < self.since {
-                return;
+            let (new, known) = (found.stamp, run.stamp);
+            if same {
+                // Shorter and younger: written anew.
+                let changed =
+                    new.size > known.size || (new.size < known.size && new.written > known.written);
+                if !changed || new.written < self.since || run.stage == Stage::Open {
+                    return;
+                }
+            } else {
+                // A forked chat gets copies of the files of its agents. The run is the
+                // longest one, and of equal ones the original.
+                let original = !run.is_started() && new.size == known.size;
+                if new.size < known.size
+                    || (new.size == known.size && !(original && new.written < known.written))
+                    || (run.stage == Stage::Open && run.is_started() && is_copy(&found.path))
+                {
+                    return;
+                }
             }
             told_until = run.is_started().then_some(run.track.last_at);
             if let Stage::Old(Some(role)) = run.stage {
@@ -197,7 +217,8 @@ impl Reader {
         run.stamp = found.stamp;
         run.told_until = told_until;
         let chat = self.chats.get(&run.chat);
-        let live = chat.is_some_and(|c| c.live.is_some());
+        let session = chat.and_then(|c| c.live.as_ref());
+        let live = session.is_some_and(|s| !s.is_younger_than(run.stamp.written));
         let over = told_until.is_none() && self.is_over(&mut run, live);
         run.stage = Stage::Old(None);
         self.runs.insert(id, run);
@@ -318,20 +339,20 @@ impl Reader {
         let Some(run) = self.runs.get_mut(&id) else {
             return 0;
         };
-        if limit == 0 && run.unread() > 0 {
+        if limit == 0 && run.is_readable(self.now) {
             return 0;
         }
         run.look();
         let (feed, names) = (&mut self.feed, &mut self.names);
         let mut read = 0;
-        if limit > 0 && run.unread() > 0 {
-            read = run.read(feed, names, limit);
+        if limit > 0 && run.is_readable(self.now) {
+            read = run.read(feed, names, limit, self.now);
         }
         let chat = self.chats.entry(run.chat).or_insert_with(|| {
             let mut chat = Chat::new(run.chat);
             if self.sessions.known {
                 // This round's list of processes does not have it.
-                chat.update(None, names);
+                chat.update(None, self.now, names);
             }
             chat
         });
@@ -339,10 +360,11 @@ impl Reader {
         let journal = run.flow.as_ref().and_then(|f| self.journals.get(f));
         let around = Around {
             now: self.now,
-            gone: is_gone(chat, run, self.now, self.sessions.known),
+            gone: is_gone(chat, run, self.now, self.awake_since, self.sessions.known),
             result: journal.is_some_and(|j| j.done.contains(&id)),
             note: journal.and_then(|j| j.notes.get(&id)),
             outcome: None,
+            silent_since: self.awake_since,
         };
         run.tell(&around, names, out);
         if run.is_started() && !chat.has_agents {
@@ -368,26 +390,37 @@ impl Reader {
     }
 }
 
-/// Whether nobody is there any more to go on with this run.
-fn is_gone(chat: &Chat, run: &Run, now: Millis, processes_known: bool) -> bool {
-    if chat.is_gone() {
+/// Whether the file was made by a fork of its chat.
+fn is_copy(path: &Path) -> bool {
+    Meta::read(&path.with_extension("meta.json")).is_some_and(|m| m.copied)
+}
+
+/// Whether nobody is there any more to go on with this run. `awake`: silence before
+/// this time does not count.
+fn is_gone(chat: &Chat, run: &Run, now: Millis, awake: Millis, processes_known: bool) -> bool {
+    if chat.is_gone(now) {
         return true;
     }
     let written = run.written();
     let last_line = run.last_line().unwrap_or(written);
-    if written.saturating_sub(last_line) >= LOST_REQUEST {
-        // A fork of its chat copied an unfinished run: only the file is young.
+    if let Some(session) = &chat.live
+        && session.is_younger_than(last_line)
+    {
+        // The chat was closed and opened again; its agents did not come back. Also
+        // the case of an unfinished run in a forked chat.
         return true;
     }
+    let silent = |since: Millis, limit: Millis| now.saturating_sub(since.max(awake)) >= limit;
     if !run.is_waiting() {
         // No reply takes this long: the request was lost, perhaps with its process.
-        return now.saturating_sub(last_line) >= LOST_REQUEST;
+        return silent(last_line, LOST_REQUEST);
     }
     // A command may run for hours, but a crashed process leaves its session file
-    // behind. It is not believed when nothing at all happens under the chat.
+    // behind. It is not believed when nothing at all happens under the chat, unless
+    // the chat waits for the person.
     let old_file = match &chat.live {
-        Some(session) => now - session.written >= STALE_CHAT,
+        Some(s) => s.state != ChatState::Asking && silent(s.written, STALE_CHAT),
         None => !processes_known,
     };
-    now - written >= STALE_CHAT && old_file && now - chat.last_write() >= STALE_CHAT
+    old_file && silent(written, STALE_CHAT) && silent(chat.last_write(), STALE_CHAT)
 }

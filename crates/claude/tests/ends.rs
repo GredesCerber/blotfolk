@@ -3,6 +3,7 @@
 mod common;
 
 use common::*;
+use guild_core::event::{Event, EventKind};
 use serde_json::json;
 
 #[test]
@@ -173,6 +174,18 @@ fn an_interruption_without_a_mark() {
 }
 
 #[test]
+fn an_interruption_beats_the_mark() {
+    let home = Home::new();
+    home.session(1, CHAT, "busy", T0);
+    let a = home.agent(CHAT, "a1");
+    a.working(T0)
+        .interrupted(T0 + 5 * SEC)
+        .scout(T0 + 5 * SEC, json!({"finished": true}));
+    let events = home.reader().poll(T0 + 20 * SEC, PLENTY);
+    assert_eq!(story(&events, a.agent_id()).pop().unwrap(), "end Stopped");
+}
+
+#[test]
 fn vanished_with_its_process() {
     let home = Home::new();
     home.session(1, CHAT, "busy", T0);
@@ -183,7 +196,13 @@ fn vanished_with_its_process() {
     home.close_process(1);
     let once = reader.poll(T0 + 20 * SEC, PLENTY);
     assert_eq!(end_time(&once, a.agent_id()), None, "one look may be wrong");
-    let twice = reader.poll(T0 + 21 * SEC, PLENTY);
+    let again = reader.poll(T0 + 20 * SEC + 50, PLENTY);
+    assert_eq!(
+        end_time(&again, a.agent_id()),
+        None,
+        "quick looks prove nothing"
+    );
+    let twice = reader.poll(T0 + 23 * SEC, PLENTY);
     assert_eq!(story(&twice, a.agent_id()), ["end Vanished"]);
     assert_eq!(
         end_time(&twice, a.agent_id()),
@@ -206,7 +225,7 @@ fn a_finished_agent_does_not_vanish_with_its_process() {
         .api_error(T0 + 9 * SEC, "rate_limit");
     let mut reader = home.reader();
     let mut events = reader.poll(T0 + 10 * SEC, PLENTY);
-    events.extend(reader.poll(T0 + 11 * SEC, PLENTY));
+    events.extend(reader.poll(T0 + 13 * SEC, PLENTY));
     assert_eq!(story(&events, a.agent_id()).pop().unwrap(), "end Done");
     assert_eq!(story(&events, b.agent_id()).pop().unwrap(), "end Limit");
 }
@@ -222,18 +241,22 @@ fn a_long_command_keeps_the_agent_working() {
         .shell(T0 + SEC, "m1", "cargo build");
     let mut reader = home.reader();
     reader.poll(T0 + 2 * SEC, PLENTY);
-    for minutes in [10, 40, 90, 300] {
-        let events = reader.poll(T0 + minutes * MIN, PLENTY);
-        assert!(story(&events, a.agent_id()).is_empty(), "{minutes} minutes");
-    }
+    // Something unimportant is written meanwhile.
+    let events = watch(&mut reader, T0 + MIN, T0 + 31 * MIN);
+    assert!(story(&events, a.agent_id()).is_empty());
+    let attachment = json!({"attachment": {"type": "x"}, "type": "attachment"});
+    a.row(T0 + 31 * MIN, attachment);
+    let events = watch(&mut reader, T0 + 31 * MIN, T0 + 300 * MIN);
+    assert!(story(&events, a.agent_id()).is_empty());
     a.result(T0 + 301 * MIN, "m1").request(T0 + 301 * MIN);
     let events = reader.poll(T0 + 301 * MIN + SEC, PLENTY);
     assert_eq!(story(&events, a.agent_id()), ["check ok", "think"]);
 
     // Its process crashed and left the session file: nobody believes it for ever.
     a.shell(T0 + 302 * MIN, "m2", "cargo build");
-    reader.poll(T0 + 303 * MIN, PLENTY);
-    let events = reader.poll(T0 + 24 * HOUR, PLENTY);
+    let events = watch(&mut reader, T0 + 302 * MIN, T0 + 14 * HOUR);
+    assert!(end_time(&events, a.agent_id()).is_none());
+    let events = watch(&mut reader, T0 + 14 * HOUR, T0 + 18 * HOUR);
     assert_eq!(story(&events, a.agent_id()), ["end Vanished"]);
 }
 
@@ -244,10 +267,9 @@ fn a_lost_request_is_given_up() {
     let a = home.agent(CHAT, "a1");
     a.scout(T0, json!({})).prompt(T0).request(T0 + 10);
     let mut reader = home.reader();
-    reader.poll(T0 + SEC, PLENTY);
-    let events = reader.poll(T0 + 20 * MIN, PLENTY);
-    assert!(story(&events, a.agent_id()).is_empty());
-    let events = reader.poll(T0 + 31 * MIN, PLENTY);
+    let events = watch(&mut reader, T0 + SEC, T0 + 29 * MIN);
+    assert_eq!(story(&events, a.agent_id()), ["start", "think"]);
+    let events = watch(&mut reader, T0 + 29 * MIN, T0 + 31 * MIN);
     assert_eq!(story(&events, a.agent_id()), ["end Vanished"]);
 }
 
@@ -266,6 +288,10 @@ fn the_mark_may_overtake_the_last_lines() {
         story(&events, a.agent_id()),
         ["SubagentHandback", "end Done"]
     );
+}
+
+fn is_start(event: &Event) -> bool {
+    matches!(event.kind, EventKind::Started { .. })
 }
 
 #[test]
@@ -297,7 +323,9 @@ fn a_resumed_agent_ends_twice() {
     assert_eq!(story(&live, a.agent_id()).pop().unwrap(), "end Done");
     write_second(&a);
     let second = reader.poll(T0 + 10 * MIN + 10 * SEC, PLENTY);
-    assert_eq!(story(&second, a.agent_id()), ["think", "Bash"]);
+    // Told again: whoever forgot it after the first end has to meet it again.
+    assert_eq!(story(&second, a.agent_id()), ["start", "think", "Bash"]);
+    assert_eq!(second.first().map(|e| e.at), Some(T0 + 10 * MIN + 10));
     live.extend(second);
     write_third(&a);
     let third = reader.poll(T0 + 11 * MIN + 2 * SEC, PLENTY);
@@ -305,7 +333,9 @@ fn a_resumed_agent_ends_twice() {
     live.extend(third);
     assert_ordered(&live, a.agent_id());
 
-    // Reading everything later tells the same story, and so does a replay.
+    // Reading everything later tells the same story, and so does a replay; there
+    // the second start is not needed.
+    live.remove(live.iter().rposition(is_start).expect("two starts"));
     let mut late = home.reader();
     let at_once = late.poll(T0 + HOUR, PLENTY);
     assert_eq!(

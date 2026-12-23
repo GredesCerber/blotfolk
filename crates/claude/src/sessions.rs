@@ -23,6 +23,15 @@ pub struct Session {
     pub since: Millis,
     /// When the file itself changed.
     pub written: Millis,
+    /// When the process started; it knows nothing about work from before.
+    pub started: Option<Millis>,
+}
+
+impl Session {
+    /// Its process started after `time`.
+    pub fn is_younger_than(&self, time: Millis) -> bool {
+        self.started.is_some_and(|started| started > time)
+    }
 }
 
 #[derive(Default, Deserialize)]
@@ -44,13 +53,8 @@ struct RawSession<'a> {
     started_at: Count,
 }
 
-impl RawSession<'_> {
-    fn time(&self) -> Option<Millis> {
-        [self.status_at, self.updated_at, self.started_at]
-            .iter()
-            .find(|c| c.0 > 0)
-            .and_then(|c| Millis::try_from(c.0).ok())
-    }
+fn time(count: Count) -> Option<Millis> {
+    Millis::try_from(count.0).ok().filter(|t| *t > 0)
 }
 
 pub struct Sessions {
@@ -130,7 +134,11 @@ fn read(path: &std::path::Path, written: Millis) -> Option<Session> {
             "waiting" => ChatState::Asking,
             _ => ChatState::Idle,
         },
-        since: raw.time().unwrap_or(written),
+        since: time(raw.status_at)
+            .or(time(raw.updated_at))
+            .or(time(raw.started_at))
+            .unwrap_or(written),
         written,
+        started: time(raw.started_at),
     })
 }

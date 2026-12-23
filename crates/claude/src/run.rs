@@ -8,7 +8,7 @@ use guild_core::event::{AgentId, AgentIntro, ChatId, Event, EventKind, Millis, O
 use crate::activity::Last;
 use crate::feed::{Feed, Source, Stamp};
 use crate::journal::Note;
-use crate::line;
+use crate::line::{self, Row};
 use crate::meta::Meta;
 use crate::names::Names;
 use crate::track::{Signs, Track, verdict};
@@ -18,8 +18,11 @@ const META_TRIES: u8 = 4;
 /// A mark in the meta counts only if nothing was written after it: a resumed agent
 /// keeps the old mark for a while.
 const MARK_SLACK: Millis = 1000;
-/// A transcript that cannot be opened is given up after this many tries.
-const OPEN_TRIES: u8 = 5;
+/// A transcript that cannot be opened, perhaps locked by a scanner, is tried again
+/// after this time.
+const RETRY: Millis = 5_000;
+/// If its chat is gone too, what was read has to do after this time.
+const HOPELESS: Millis = 60_000;
 /// Enough to see how a transcript ends.
 const PEEK: u64 = 64 * 1024;
 
@@ -49,12 +52,12 @@ pub struct Run {
     intro: Option<AgentIntro>,
     /// Events that wait for the start to be told.
     held: Vec<Event>,
-    /// The end that was told last.
-    outcome: Option<Outcome>,
+    /// The end that was told last and its time.
+    end: Option<(Millis, Outcome)>,
     /// The first part of this transcript was already told from another copy.
     pub told_until: Option<Millis>,
-    /// Failed attempts to open the transcript.
-    failures: u8,
+    /// The transcript cannot be opened: since when, and when to try again.
+    blocked: Option<(Millis, Millis)>,
 }
 
 /// What a run needs to know about its surroundings.
@@ -66,6 +69,8 @@ pub struct Around<'a> {
     pub note: Option<&'a Note>,
     /// How it ended, if that was already decided.
     pub outcome: Option<Outcome>,
+    /// Silence is counted from here at the earliest: the laptop slept before.
+    pub silent_since: Millis,
 }
 
 impl Run {
@@ -84,9 +89,9 @@ impl Run {
             started_at: 0,
             intro: None,
             held: Vec::new(),
-            outcome: None,
+            end: None,
             told_until: None,
-            failures: 0,
+            blocked: None,
         }
     }
 
@@ -112,14 +117,21 @@ impl Run {
 
     /// The end that was told, if nothing happened after it.
     pub fn told_end(&self) -> Option<Outcome> {
-        self.outcome.filter(|_| self.track.ended)
+        self.end.filter(|_| self.track.ended).map(|(_, o)| o)
     }
 
     pub fn unread(&self) -> u64 {
-        if self.failures >= OPEN_TRIES {
-            return 0;
-        }
         self.source.unread(self.stamp.size)
+    }
+
+    /// The transcript cannot be read at the moment.
+    pub fn is_blocked(&self) -> bool {
+        self.blocked.is_some()
+    }
+
+    /// There is something to read and it is time to try.
+    pub fn is_readable(&self, now: Millis) -> bool {
+        self.unread() > 0 && self.blocked.is_none_or(|(_, retry)| now >= retry)
     }
 
     /// Marked as over in its meta file, and nothing was written after that.
@@ -158,11 +170,28 @@ impl Run {
     /// Looks at both files; opens only a meta that changed.
     pub fn look(&mut self) {
         match Stamp::of(&self.source.path) {
-            Some(stamp) => self.stamp = stamp,
+            Some(stamp) => {
+                self.stamp = stamp;
+                if self.source.is_beyond(stamp.size) {
+                    self.start_over();
+                }
+            }
             // Not written yet, or deleted by a cleanup.
             None => self.stamp.size = 0,
         }
         self.look_at_meta();
+    }
+
+    /// The transcript was written anew and is shorter. What was told is not repeated.
+    fn start_over(&mut self) {
+        let told = self.track.last_at;
+        self.source = Source::new(std::mem::take(&mut self.source.path));
+        self.track = Track::new(self.id);
+        self.track.last_at = told;
+        self.held.clear();
+        if self.is_started() {
+            self.told_until = self.told_until.max(Some(told));
+        }
     }
 
     pub fn look_at_meta(&mut self) {
@@ -181,21 +210,27 @@ impl Run {
     }
 
     /// Reads about `limit` bytes. Returns how many were read.
-    pub fn read(&mut self, feed: &mut Feed, names: &mut Names, limit: u64) -> u64 {
+    pub fn read(&mut self, feed: &mut Feed, names: &mut Names, limit: u64, now: Millis) -> u64 {
         let (track, held) = (&mut self.track, &mut self.held);
         let take = |raw: &[u8]| {
-            if let Some(line) = line::parse(raw) {
+            if let Some(mut line) = line::parse(raw) {
+                if let Row::Answers(answers) = &mut line.row
+                    && track.activity.wants_reports()
+                {
+                    line::add_reports(raw, answers);
+                }
                 track.take(&line, names, held);
             }
             true
         };
         match feed.pump(&mut self.source, limit, line::useless, take) {
             Ok(read) => {
-                self.failures = 0;
+                self.blocked = None;
                 read
             }
             Err(_) => {
-                self.failures = self.failures.saturating_add(1);
+                let since = self.blocked.map_or(now, |(since, _)| since);
+                self.blocked = Some((since, now + RETRY));
                 0
             }
         }
@@ -205,7 +240,7 @@ impl Run {
     pub fn peek(&self, feed: &mut Feed, names: &mut Names) -> Track {
         let mut last = self.fresh();
         last.source = Source::tail(self.source.path.clone(), self.stamp.size, PEEK);
-        last.read(feed, names, PEEK);
+        last.read(feed, names, PEEK, 0);
         last.track
     }
 
@@ -222,9 +257,11 @@ impl Run {
             self.held.retain(|e| e.at > until);
         }
         let intro = self.describe(around.note, names);
-        if self.intro.as_ref() != Some(&intro) {
-            let first = self.track.first_at;
+        // Whoever forgot an ended agent has to meet it again when it goes on.
+        let is_back = self.end.is_some() && !self.held.is_empty();
+        if is_back || self.intro.as_ref() != Some(&intro) {
             let at = if self.intro.is_none() {
+                let first = self.track.first_at;
                 self.started_at = first.unwrap_or_else(|| self.file_time(around.now));
                 self.told_until.unwrap_or(self.started_at)
             } else {
@@ -244,8 +281,12 @@ impl Run {
             out.push(Event::new(at, intro_event));
             self.intro = Some(intro);
         }
+        if is_back {
+            self.end = None;
+        }
         out.append(&mut self.held);
-        if self.unread() == 0 {
+        let hopeless = |(since, _)| around.gone && around.now - since >= HOPELESS;
+        if self.unread() == 0 || self.blocked.is_some_and(hopeless) {
             self.close(around, out);
         }
     }
@@ -262,8 +303,12 @@ impl Run {
             let Some(outcome) = around.outcome.or_else(judge) else {
                 return;
             };
-            self.outcome = Some(outcome);
-            out.push(self.track.end(outcome));
+            let end = self.track.end(outcome);
+            // After a restart from the beginning the same end is found again.
+            if self.end.is_none_or(|(at, _)| at != end.at) {
+                self.end = Some((end.at, outcome));
+                out.push(end);
+            }
         }
         self.held = Vec::new();
         self.source.close();
@@ -279,7 +324,9 @@ impl Run {
             stopped: meta.is_some_and(|m| m.stopped),
             finished: around.result || meta.is_some_and(|m| m.finished),
             gone: around.gone,
-            quiet: around.now.saturating_sub(written.max(marked)),
+            quiet: around
+                .now
+                .saturating_sub(written.max(marked).max(around.silent_since)),
         }
     }
 

@@ -2,12 +2,34 @@
 //! and PowerShell to keep quoted text, comments and here-documents apart from
 //! command words; it is not a shell.
 
-pub type Command = Vec<String>;
+/// What stands after a command.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Next {
+    /// `&&`
+    And,
+    /// `||`
+    Or,
+    /// `|`
+    Pipe,
+    /// `&`
+    Background,
+    /// `;` or a new line.
+    #[default]
+    Then,
+    /// The end of a group. An operator after it belongs to the group.
+    Close,
+}
+
+#[derive(Debug, Default)]
+pub struct Command {
+    pub words: Vec<String>,
+    pub next: Next,
+}
 
 #[derive(Default)]
 struct Splitter {
     commands: Vec<Command>,
-    words: Command,
+    words: Vec<String>,
     word: String,
     in_word: bool,
     /// The next word is the target of a redirection.
@@ -30,11 +52,16 @@ impl Splitter {
         self.in_word = false;
     }
 
-    fn end_command(&mut self) {
+    fn end_command(&mut self, next: Next) {
         self.end_word();
         self.redirected = false;
         if !self.words.is_empty() {
-            self.commands.push(std::mem::take(&mut self.words));
+            let words = std::mem::take(&mut self.words);
+            self.commands.push(Command { words, next });
+        } else if let Some(last) = self.commands.last_mut()
+            && last.next == Next::Close
+        {
+            last.next = next;
         }
     }
 }
@@ -63,7 +90,7 @@ pub fn commands(text: &str) -> Vec<Command> {
             }
             '#' if !s.in_word => rest = from_newline(rest),
             '\n' => {
-                s.end_command();
+                s.end_command(Next::Then);
                 for end in std::mem::take(&mut s.heredocs) {
                     rest = after_heredoc(rest, &end);
                 }
@@ -96,14 +123,21 @@ pub fn commands(text: &str) -> Vec<Command> {
             '(' if s.word.ends_with('$') => {
                 s.word.pop();
                 s.in_word = !s.word.is_empty();
-                s.end_command();
+                s.end_command(Next::Then);
             }
-            ';' | '|' | '&' | '(' | ')' | '{' | '}' | '`' => s.end_command(),
+            '&' | '|' if rest.starts_with(c) => {
+                rest = after(rest, 1);
+                s.end_command(if c == '&' { Next::And } else { Next::Or });
+            }
+            '|' => s.end_command(Next::Pipe),
+            '&' => s.end_command(Next::Background),
+            ')' | '}' => s.end_command(Next::Close),
+            ';' | '(' | '{' | '`' => s.end_command(Next::Then),
             c if c.is_whitespace() => s.end_word(),
             c => s.push(c),
         }
     }
-    s.end_command();
+    s.end_command(Next::Close);
     s.commands
 }
 
