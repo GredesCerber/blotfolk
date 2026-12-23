@@ -188,11 +188,19 @@ pub fn spot_at(place: Place, index: usize) -> Spot {
     let base = all[index % all.len()];
     match index / all.len() {
         0 => base,
-        row => Spot {
-            x: base.x + 9 * row as i32,
-            behind: false,
-            ..base
-        },
+        row => {
+            let (first, last) = if base.x < STAIRWELL.0 {
+                LEFT_ROOM
+            } else {
+                RIGHT_ROOM
+            };
+            let aside = 9 * i32::try_from(row).unwrap_or(1).min(WIDTH);
+            Spot {
+                x: (base.x + aside).clamp(first + 8, last - 8),
+                behind: false,
+                ..base
+            }
+        }
     }
 }
 
@@ -218,6 +226,13 @@ mod tests {
         assert!(spot_at(Place::Write, 0).behind);
         assert!(!extra.behind);
         assert_eq!(extra.x, spots(Place::Write)[0].x + 9);
+        for place in Place::ALL {
+            for index in [5, 30, 200, usize::MAX] {
+                let x = spot_at(place, index).x;
+                let inside = |(a, b): (i32, i32)| x > a && x < b;
+                assert!(inside(LEFT_ROOM) || inside(RIGHT_ROOM), "{place:?} {index}");
+            }
+        }
     }
 
     #[test]

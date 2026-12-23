@@ -24,8 +24,12 @@ const LIMIT_NAP: f32 = 25.0;
 const POOF: f32 = 1.6;
 /// Workers on the stage at once; the rest are counted in [`Stage::hidden`].
 pub const MAX_WORKERS: usize = 34;
+/// Main chats on the stage, at their tables and at rest together: one that changes
+/// between work and rest must not push another one out.
 const MAX_LEADS: usize = 8;
-const MAX_IDLE_LEADS: usize = 5;
+/// The animation clock starts again after this many seconds. Adding a frame to a much
+/// larger `f32` would change nothing, and everybody would freeze.
+const CLOCK: f32 = 4096.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ActorId {
@@ -156,9 +160,11 @@ pub struct Stage {
     pub monster: Option<Monster>,
     /// Agents that work but did not fit on the stage.
     pub hidden: usize,
-    /// Seconds since the stage was built.
+    /// Seconds for animations; starts again now and then.
     pub time: f32,
     levels: Option<[u32; Role::ALL.len()]>,
+    /// Agents whose last check failed.
+    troubled: Vec<AgentId>,
 }
 
 impl Stage {
@@ -228,11 +234,11 @@ impl Stage {
             }
         }
         // Those who are already here stay; new ones come in order of their last activity.
-        let here = |s: &Self, id| s.actor(ActorId::Lead(id)).is_some();
+        let here = |s: &Self, id| s.actor(ActorId::Lead(id)).is_some_and(|a| !a.leaving);
         active.sort_by_key(|c| (c.state != ChatState::Asking, !here(self, c.id), -c.seen));
         active.truncate(MAX_LEADS);
         idle.sort_by_key(|c| (!here(self, c.id), -c.seen));
-        idle.truncate(MAX_IDLE_LEADS);
+        idle.truncate(MAX_LEADS - active.len());
 
         let mut keep = BTreeSet::new();
         for (c, duty) in active
@@ -310,6 +316,7 @@ impl Stage {
             }
             let role = agent.intro.role;
             a.figure = Figure::Worker(role);
+            a.banner = guild.banner(&guild.project_of(agent.intro.chat));
             a.in_trouble = agent.in_trouble;
             match agent.outcome() {
                 Some(outcome) => {
@@ -321,6 +328,9 @@ impl Stage {
                     if a.farewell.take().is_some() {
                         a.leaving = false;
                         a.parcel = false;
+                        if matches!(a.act, Act::Grief(..) | Act::Poof(_)) {
+                            a.set_act(Act::Work);
+                        }
                     }
                     a.action = agent.action;
                     if agent.action != Action::Reporting {
@@ -336,7 +346,7 @@ impl Stage {
                         a.wish(Place::Fight);
                     } else if let Some(place) = Place::of(agent.action, role) {
                         a.wish(place);
-                    } else if a.place == Place::Fight {
+                    } else if a.place == Place::Fight || a.want == Place::Fight {
                         a.wish(Place::home(role));
                     }
                 }
@@ -345,10 +355,19 @@ impl Stage {
     }
 
     fn sync_monster(&mut self, guild: &Guild, filter: &Filter) {
-        let trouble = guild
+        let troubled: Vec<AgentId> = guild
             .agents
             .values()
-            .any(|a| a.in_trouble && a.is_working() && guild.chat_matches(a.intro.chat, filter));
+            .filter(|a| a.in_trouble && a.is_working())
+            .filter(|a| guild.chat_matches(a.intro.chat, filter))
+            .map(|a| a.id)
+            .collect();
+        // It is beaten by a check that passes, not by a fighter who drops out.
+        let fixed = |id: &AgentId| guild.agents.get(id).is_some_and(|a| !a.in_trouble);
+        let victory = self.troubled.iter().any(fixed);
+        let trouble = !troubled.is_empty();
+        self.troubled = troubled;
+        let (x, y) = (crate::layout::MONSTER_X as f32, FLOORS[0] as f32);
         match (&mut self.monster, trouble) {
             (None, true) => {
                 self.monster = Some(Monster {
@@ -358,9 +377,13 @@ impl Stage {
                 });
             }
             (Some(m), false) if m.beaten.is_none() => {
-                m.beaten = Some(0.0);
-                let (x, y) = (crate::layout::MONSTER_X as f32, FLOORS[0] as f32);
-                self.spark(Spark::Victory, x, y);
+                if victory {
+                    m.beaten = Some(0.0);
+                    self.spark(Spark::Victory, x, y);
+                } else {
+                    self.monster = None;
+                    self.spark(Spark::Poof, x, y);
+                }
             }
             (Some(m), true) if m.beaten.is_some() => {
                 *m = Monster {
@@ -448,7 +471,7 @@ impl Stage {
                 !self
                     .actors
                     .iter()
-                    .any(|a| a.id != me && !a.leaving && a.place == place && a.index == *i)
+                    .any(|a| a.id != me && a.place == place && a.index == *i)
             })
             .unwrap_or_default()
     }
@@ -465,7 +488,7 @@ impl Stage {
     }
 
     fn step(&mut self, dt: f32) {
-        self.time += dt;
+        self.time = (self.time + dt) % CLOCK;
         for e in &mut self.effects {
             e.age += dt;
         }

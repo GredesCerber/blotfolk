@@ -152,6 +152,8 @@ pub struct Guild {
     pub chats: BTreeMap<ChatId, Chat>,
     pub agents: BTreeMap<AgentId, Agent>,
     veterans: [u32; Role::ALL.len()],
+    /// Good runs that were let go of by [`Guild::forget`].
+    forgotten: [u32; Role::ALL.len()],
     /// Projects in the order they appeared; the position picks the banner colour.
     banners: Vec<Arc<str>>,
     /// Time of the newest event.
@@ -254,7 +256,6 @@ impl Guild {
             EventKind::Ended { agent, outcome } => {
                 if let Some(a) = self.agents.get_mut(agent) {
                     a.ended = Some((at.max(a.started), *outcome));
-                    a.in_trouble = false;
                 }
             }
             EventKind::Veteran { role, runs } => self.veterans[role.index()] = *runs,
@@ -325,15 +326,16 @@ impl Guild {
             .values()
             .filter(|a| a.intro.role == role && a.outcome().is_some_and(Outcome::is_good))
             .count() as u32;
-        Skill::from_runs(self.veterans[role.index()] + live)
+        let i = role.index();
+        Skill::from_runs(self.veterans[i] + self.forgotten[i] + live)
     }
 
     /// Lets go of runs that ended before `since`; their work still counts as experience.
     pub fn forget(&mut self, since: Millis) {
-        let veterans = &mut self.veterans;
+        let forgotten = &mut self.forgotten;
         self.agents.retain(|_, a| match a.ended {
             Some((end, outcome)) if end < since => {
-                veterans[a.intro.role.index()] += u32::from(outcome.is_good());
+                forgotten[a.intro.role.index()] += u32::from(outcome.is_good());
                 false
             }
             _ => true,
@@ -566,6 +568,9 @@ mod tests {
         assert!(!g.agents.contains_key(&A));
         assert!(g.agents.contains_key(&B), "still works");
         assert_eq!(g.skill(Role::Scout), before);
+        let role = Role::Scout;
+        g.apply(&Event::new(400, EventKind::Veteran { role, runs: 5 }));
+        assert_eq!(g.skill(role).runs, 6, "a new base does not undo the work");
     }
 
     #[test]

@@ -268,6 +268,153 @@ fn a_resumed_agent_turns_back() {
 }
 
 #[test]
+fn a_nap_ends_when_the_agent_goes_on() {
+    let mut show = Show::new();
+    let a = show.start(10, CHAT, Role::Maker);
+    show.does(a, Action::Writing);
+    show.wait(15.0);
+    show.send(EventKind::Ended {
+        agent: a,
+        outcome: Outcome::Limit,
+    });
+    show.wait(2.0);
+    let act = |s: &Show| s.stage.actor(ActorId::Worker(a)).unwrap().act;
+    assert!(matches!(act(&show), Act::Grief(..)));
+    show.does(a, Action::Writing);
+    show.wait(0.1);
+    assert_eq!(act(&show), Act::Work, "awake at once");
+}
+
+#[test]
+fn the_monster_is_not_beaten_by_giving_up() {
+    let mut show = Show::new();
+    let a = show.start(10, CHAT, Role::Fixer);
+    show.does(a, Action::Running);
+    show.send(EventKind::Checked {
+        agent: a,
+        passed: false,
+    });
+    show.wait(15.0);
+    assert!(show.stage.monster.is_some());
+    show.send(EventKind::Ended {
+        agent: a,
+        outcome: Outcome::Limit,
+    });
+    show.wait(1.0);
+    assert!(show.stage.monster.is_none());
+    assert!(!show.sparks.contains(&Spark::Victory));
+}
+
+#[test]
+fn a_check_that_passes_in_time_saves_the_walk_to_the_fight() {
+    let mut show = Show::new();
+    let a = show.start(10, CHAT, Role::Fixer);
+    show.does(a, Action::Running);
+    show.wait(15.0);
+    show.does(a, Action::Thinking);
+    for passed in [false, true] {
+        show.send(EventKind::Checked { agent: a, passed });
+        show.wait(0.2);
+    }
+    for _ in 0..20 {
+        show.wait(0.5);
+        assert_ne!(show.place(a), Place::Fight);
+    }
+}
+
+fn many_chats(n: u64, state: impl Fn(u64) -> ChatState) -> Show {
+    let mut show = Show::new();
+    for chat in 1..=n {
+        show.at += 10;
+        show.send(EventKind::Chat {
+            chat: ChatId(chat),
+            project: format!("p{chat}").into(),
+            title: "t".into(),
+        });
+        show.send(EventKind::ChatState {
+            chat: ChatId(chat),
+            state: state(chat),
+        });
+    }
+    show
+}
+
+fn leads(show: &Show) -> Vec<(ActorId, Place)> {
+    let mut all: Vec<_> = show.stage.actors.iter().map(|a| (a.id, a.place)).collect();
+    all.sort();
+    all
+}
+
+#[test]
+fn a_crowd_of_chats_does_not_push_each_other_around() {
+    // More busy chats than tables.
+    let mut show = many_chats(9, |_| ChatState::Busy);
+    show.wait(40.0);
+    let before = leads(&show);
+    for second in 0..60 {
+        show.send(EventKind::ChatDid {
+            chat: ChatId(1 + second % 9),
+            action: Action::Reading,
+        });
+        show.wait(1.0);
+        assert_eq!(leads(&show), before, "second {second}");
+    }
+    // One chat goes back and forth between work and rest; the others stay.
+    let mut show = many_chats(8, |_| ChatState::Idle);
+    show.wait(40.0);
+    let others = |show: &Show| -> Vec<_> {
+        let mut all = leads(show);
+        all.retain(|(id, _)| *id != ActorId::Lead(ChatId(3)));
+        all
+    };
+    let before = others(&show);
+    for n in 0..10 {
+        let state = [ChatState::Busy, ChatState::Idle][n % 2];
+        show.send(EventKind::ChatState {
+            chat: ChatId(3),
+            state,
+        });
+        show.wait(12.0);
+        assert_eq!(others(&show), before, "round {n}");
+    }
+}
+
+#[test]
+fn a_lead_that_comes_back_does_not_take_a_foreign_table() {
+    let mut show = Show::new();
+    let state = |show: &mut Show, chat, state| show.send(EventKind::ChatState { chat, state });
+    show.wait(1.0);
+    state(&mut show, OTHER, ChatState::Closed);
+    show.wait(20.0);
+    state(&mut show, CHAT, ChatState::Closed);
+    show.wait(0.2);
+    state(&mut show, OTHER, ChatState::Busy);
+    show.wait(0.2);
+    state(&mut show, CHAT, ChatState::Busy);
+    show.wait(40.0);
+    let tables: Vec<_> = show
+        .stage
+        .actors
+        .iter()
+        .map(|a| (a.place, a.index))
+        .collect();
+    assert_eq!(tables.len(), 2, "{tables:?}");
+    assert_ne!(tables[0], tables[1]);
+}
+
+#[test]
+fn animations_go_on_after_weeks() {
+    let mut show = Show::new();
+    for _ in 0..(14 * 24 * 120) {
+        show.stage.tick(30.0);
+    }
+    let before = show.stage.time;
+    show.stage.tick(0.016);
+    let step = show.stage.time - before;
+    assert!((step - 0.016).abs() < 0.001, "{step}");
+}
+
+#[test]
 fn the_same_events_give_the_same_stage() {
     let run = || {
         let mut show = Show::new();
