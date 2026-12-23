@@ -74,6 +74,34 @@ replay (a past run)  ─┘          (state)  (actors)   └─ dnd   ──┘
 | Tests | 170, `check.ps1` 12-40 s; the full `scripts/ci.sh` passed on Linux (WSL) for commit 791e101 |
 | Replay of 25 real finished runs | all end with the same tokens and outcome as the live reading |
 
+## Workplace plan (owner's request of 2026-12-24, 01:00: "work through the office for real")
+
+The house stops being an aquarium: what needs the person is visible, one click away, and work can be handed out from it.
+
+### Checked on this laptop on 2026-12-24
+| Question | Answer |
+| --- | --- |
+| Open an existing chat of the desktop app | `claude://claude.ai/epitaxy/<hostSessionId>`; the id is in `~/.claude/sessions/<pid>.json`. Tried twice, the right chat opened each time. The link is not in the user docs: one constant, may change |
+| New chat with a task filled in | `claude://code/new?folder=<path>&q=<text>`, documented; the app asks about the folder, the person presses Enter |
+| Background task | `claude --bg --name <n> --permission-mode manual "<text>"` in the folder: 0.3-2 s, prints `backgrounded · <id>` (research preview of Claude Code) |
+| Its state | the same `sessions/*.json` with `kind: "bg"`, so it walks into the house by itself; `claude agents --json --all` has `state`: working, blocked, done, stopped |
+| A permission request | the task waits (`waitingFor: "permission prompt"`), nothing is done; it is answered in `claude attach <id>` |
+| Stop, continue | `claude stop <id>`; `claude --resume <session id> --bg "<text>"` goes on in a new background session with the old conversation |
+| Limits | background tasks use the plan like any chat (docs) |
+
+### Rules
+- The app never answers a permission request, never passes a mode looser than `manual`, never touches login data, settings or hooks.
+- Something starts, stops or opens only after a click of the person; before a start the form says that it uses the plan's limits and what such tasks usually took.
+- The unmodified `claude` of the person is started; no SDK, no own login.
+- Links are opened only if they are `https://` or one of the two `claude://` forms built by the app. Files are shown in Explorer, never run.
+
+### Steps
+1. **A chat waits, a click opens it.** List "Waiting for you" on top of the left column, the raised hand in the scene, a button on the card.
+2. **Read the result** of a finished agent: its last message on a sheet, with its pull requests, links and files as buttons. The text is read from the transcript on the click and dropped when the sheet closes.
+3. **Task board** (key B, or a click on the board on the wall): To do, In work, Waiting for me, Done. The last three columns are the chats themselves; "To do" are the person's own notes in one small file.
+4. **Hand out a task:** project, role, text; "Open in Claude" (new chat, text filled in) or "Start in the background". Stop and continue on the card.
+5. Later: a party that leaves for a quest and comes back with loot, results of main chats, notifications.
+
 ## Decisions
 - 2026-12-24 - winit + softbuffer + own canvas - see "Stack and why"; checked with the advisor.
 - 2026-12-24 - one geometry for both worlds - half the bugs, and switching keeps everybody in place.
