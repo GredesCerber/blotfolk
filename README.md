@@ -7,7 +7,7 @@ pixel creature: it comes in through the door, goes to the library to read, to th
 commands, to a desk to write, brings the result to its chat and goes home. Two worlds, one
 button: an **office** and a **D&D guild hall**.
 
-<!-- pictures: docs/images -->
+![The office turns into the guild hall](docs/images/both-worlds.gif)
 
 Written in Rust. One exe, no installation, no browser inside, no network.
 
@@ -22,6 +22,13 @@ Written in Rust. One exe, no installation, no browser inside, no network.
 - **A card** for everybody you click: role, task, model, time, tokens, last actions.
 - **History of the day** and a **replay** of any finished run, like a recording.
 - **Levels.** Roles gain experience with every finished run.
+- **A legend** behind the `?` button explains every sign.
+
+| A card | The day | The legend |
+| --- | --- | --- |
+| ![Card of an agent](docs/images/card.png) | ![History of the day](docs/images/history.png) | ![Legend](docs/images/legend.png) |
+
+All pictures show made-up agents (`--demo`).
 
 ## Use
 
@@ -33,7 +40,7 @@ agent-guild --help          everything else, also pictures and GIFs without a wi
 ```
 
 Keys: `Tab` switches the world, `H` history, `L` language (Russian / English), `Esc` closes,
-`Space` pauses a replay, `F11` fills the screen.
+`Space` pauses a replay, `F1` explains the signs, `F11` fills the screen.
 
 ## Privacy
 
@@ -48,8 +55,9 @@ Keys: `Tab` switches the world, `H` history, `L` language (Russian / English), `
 Rust is pinned in `rust-toolchain.toml`.
 
 ```
-cargo build --release          # target/release/agent-guild.exe
-pwsh -File scripts/check.ps1   # format, lint, tests
+cargo build --release             # target/release/agent-guild.exe
+pwsh -File scripts/check.ps1      # format, lint, tests
+pwsh -File scripts/pictures.ps1   # redraw the pictures above
 ```
 
 Tested on Windows 11. The layout of the code is in [AGENTS.md](AGENTS.md).
