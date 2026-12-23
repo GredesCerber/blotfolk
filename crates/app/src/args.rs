@@ -19,6 +19,7 @@ Pictures without a window:
   --gif <file.gif>     draw an animation and exit
   --at <seconds>       moment of the show to draw (default 40)
   --seconds <n>        length of the animation (default 8)
+  --switch <seconds>   change the world every so often in the animation
   --size <WxH>         size in logical pixels (default 640x360)
   --scale <n>          enlargement (default 2)
   --open <history|card|help>  open a panel in the picture
@@ -51,6 +52,7 @@ pub struct Args {
     pub gif: Option<PathBuf>,
     pub at: f32,
     pub seconds: f32,
+    pub switch: Option<f32>,
     pub size: (i32, i32),
     pub scale: i32,
     pub open: Panel,
@@ -67,6 +69,7 @@ impl Default for Args {
             gif: None,
             at: 40.0,
             seconds: 8.0,
+            switch: None,
             size: (640, 360),
             scale: 2,
             open: Panel::None,
@@ -107,6 +110,7 @@ pub fn parse(list: impl IntoIterator<Item = String>) -> Result<Parsed, String> {
             "--gif" => args.gif = Some(value()?.into()),
             "--at" => args.at = number(&name, &value()?, 0.0, 86_400.0)?,
             "--seconds" => args.seconds = number(&name, &value()?, 0.1, 120.0)?,
+            "--switch" => args.switch = Some(number(&name, &value()?, 1.0, 120.0)?),
             "--scale" => args.scale = number(&name, &value()?, 1.0, 8.0)? as i32,
             "--size" => {
                 let text = value()?;

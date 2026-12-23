@@ -10,7 +10,7 @@ use guild_gfx::anim::save_gif;
 use guild_gfx::export::save_png;
 use guild_kit::Lang;
 
-use crate::app::{App, Mode};
+use crate::app::{App, Input, Key, Mode};
 use crate::args::{Args, Panel};
 use crate::demo::{Demo, PICTURE_TIME};
 use crate::feed::{self, Feed, Message};
@@ -32,7 +32,11 @@ pub fn draw(args: &Args, lang: Lang) -> io::Result<()> {
     }
     if let Some(path) = &args.gif {
         let mut frames = Vec::new();
-        for _ in 0..(args.seconds * f32::from(GIF_FPS)) as usize {
+        let step = args.switch.map(|s| (s * f32::from(GIF_FPS)) as usize);
+        for n in 0..(args.seconds * f32::from(GIF_FPS)) as usize {
+            if n > 0 && step.is_some_and(|step| n.is_multiple_of(step.max(1))) {
+                show.app.input(Input::Key(Key::World));
+            }
             show.app.render(&mut canvas);
             frames.push(canvas.clone());
             show.run(1.0 / f32::from(GIF_FPS));

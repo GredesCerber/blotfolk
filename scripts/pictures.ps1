@@ -5,6 +5,7 @@ $exe = 'target/release/agent-guild.exe'
 $out = 'docs/images'
 New-Item -ItemType Directory -Force $out | Out-Null
 $jobs = @(
+    "--world office --at 41 --seconds 13 --switch 6 --scale 2 --gif $out/both-worlds.gif",
     "--world office --at 41 --seconds 9 --scale 2 --gif $out/office.gif",
     "--world dnd --at 41 --seconds 9 --scale 2 --gif $out/guild-hall.gif",
     "--world dnd --at 104 --scale 2 --open card --shot $out/card.png",
