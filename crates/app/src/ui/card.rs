@@ -1,7 +1,7 @@
 //! The card of whoever was clicked.
 
 use guild_claude::Who;
-use guild_core::event::{Action, AgentId, ChatId, ChatState, Door};
+use guild_core::event::{Action, AgentId, ChatId, ChatState, Door, Outcome};
 use guild_core::model::{Agent, Chat, Counters, Deed, Filter};
 use guild_core::stage::{ActorId, Figure};
 use guild_gfx::canvas::{Color, Rect};
@@ -9,12 +9,12 @@ use guild_gfx::{Canvas, font};
 use guild_kit::Words;
 use guild_kit::creature::portrait;
 use guild_kit::emote::draw_icon;
-use guild_kit::palette::{banner_color, role_color};
+use guild_kit::palette::banner_color;
 
 use super::history::mark;
 use super::{Command, Ui, chat_title};
 use crate::app::App;
-use crate::text::{Labels, clock, hour, labels, short, wrap};
+use crate::text::{Labels, hour, labels, lasted, short, wrap};
 
 const WIDTH: i32 = 190;
 
@@ -45,16 +45,7 @@ pub fn draw(ui: &mut Ui, app: &App, scene: Rect) {
 /// for real. `draw` returns the y below the last line.
 fn sheet(ui: &mut Ui, most: Rect, draw: impl Fn(&mut Ui, Rect) -> i32) {
     let mut nowhere = Canvas::new(1, 1);
-    let mut blind = Ui {
-        c: &mut nowhere,
-        ink: ui.ink,
-        mouse: None,
-        hits: Vec::new(),
-        projects_scroll: 0,
-        history_scroll: 0,
-        reading_scroll: 0,
-        board_scroll: 0,
-    };
+    let mut blind = Ui::new(&mut nowhere, ui.ink, None);
     let bottom = draw(&mut blind, most);
     let r = Rect {
         h: (bottom + 6 - most.y).clamp(80, most.h),
@@ -140,15 +131,26 @@ fn worker(ui: &mut Ui, app: &App, a: &Agent, r: Rect) -> i32 {
         }
     };
     y = line(ui, r, y, label.model, &or_unknown(&a.intro.model), ink.text);
-    let time = clock(a.duration(app.view_now()));
+    let time = lasted(a.duration(app.view_now()), app.lang);
     y = line(ui, r, y, label.time, &time, ink.text);
     let tokens = short(a.tokens.headline(), app.lang);
     y = line(ui, r, y, words.tokens, &tokens, ink.text);
     let cache = short(a.tokens.cache_read, app.lang);
+    let row = Rect::new(r.x + 4, y, r.w - 8, 12);
+    ui.tip(row, || vec![label.tip_cached.to_string()]);
     y = line(ui, r, y, label.cache, &cache, ink.dim);
     y = line(ui, r, y, label.project, &project, ink.text);
     if let Some(chat) = guild.chats.get(&a.intro.chat) {
-        y = line(ui, r, y, label.chat, &chat_title(chat, app.lang), ink.text);
+        // Leads to the card of the chat.
+        let row = Rect::new(r.x + 4, y, r.w - 8, 12);
+        if app.replay.is_none() {
+            if ui.hot(row) {
+                ui.c.soft_rect(row, ink.raised);
+            }
+            ui.hit(row, Command::Select(ActorId::Lead(chat.id)));
+        }
+        let title = format!("{} →", chat_title(chat, app.lang));
+        y = line(ui, r, y, label.chat, &title, ink.text);
     }
     if let Some(parent) = a.intro.parent.and_then(|p| guild.agents.get(&p)) {
         y = line(ui, r, y, label.parent, &parent.intro.task, ink.text);
@@ -157,9 +159,21 @@ fn worker(ui: &mut Ui, app: &App, a: &Agent, r: Rect) -> i32 {
         y = line(ui, r, y, label.phase, phase, ink.text);
     }
     if a.checks_failed + a.checks_passed > 0 {
-        let text = format!("✓ {}   ✗ {}", a.checks_passed, a.checks_failed);
-        let color = if a.in_trouble { ink.bad } else { ink.text };
-        y = line(ui, r, y, label.checks, &text, color);
+        let failed = format!("✗ {}", a.checks_failed);
+        let bad = if a.checks_failed > 0 {
+            ink.bad
+        } else {
+            ink.dim
+        };
+        let passed = format!("✓ {}", a.checks_passed);
+        let good = if a.checks_passed > 0 {
+            ink.good
+        } else {
+            ink.dim
+        };
+        let right = r.right() - 8 - font::width(&failed) - 10;
+        ui.c.text_right(right, y, &passed, good);
+        y = line(ui, r, y, label.checks, &failed, bad);
     }
     y = rule(ui, r, y);
     y = tally(ui, a, r, y);
@@ -183,6 +197,17 @@ fn worker(ui: &mut Ui, app: &App, a: &Agent, r: Rect) -> i32 {
     y
 }
 
+/// Why it ended like this, in a plain sentence.
+pub fn reason(label: &Labels, outcome: Outcome) -> &'static str {
+    label.reasons[match outcome {
+        Outcome::Done => 0,
+        Outcome::Failed => 1,
+        Outcome::Limit => 2,
+        Outcome::Stopped => 3,
+        Outcome::Vanished => 4,
+    }]
+}
+
 fn state(ui: &mut Ui, words: &Words, label: &Labels, a: &Agent, r: Rect, y: i32) -> i32 {
     let ink = ui.ink;
     match a.outcome() {
@@ -193,7 +218,15 @@ fn state(ui: &mut Ui, words: &Words, label: &Labels, a: &Agent, r: Rect, y: i32)
             let end = ui.c.text(r.x + 8, y, sign, color);
             let text = font::fit(words.outcome(o), r.w - 30);
             ui.c.text(end + 4, y, &text, color);
-            y + 12
+            let mut y = y + 12;
+            if !o.is_good() {
+                for text in wrap(reason(label, o), r.w - 16, 2) {
+                    ui.c.text(r.x + 8, y, &text, ink.text);
+                    y += 11;
+                }
+                y += 2;
+            }
+            y
         }
     }
 }
@@ -265,11 +298,15 @@ fn lead(ui: &mut Ui, app: &App, chat: &Chat, r: Rect) -> i32 {
         y += 12;
     }
     y = rule(ui, r, y);
+    let answered = format!("{} {}", label.answered_at, hour(chat.since, app.offset));
     let (text, color) = match chat.state {
         ChatState::Busy => (label.busy, ink.good),
         ChatState::Asking if chat.at.needs_permission => (label.wants_permission, ink.warn),
         ChatState::Asking => (label.wants_answer, ink.warn),
-        ChatState::Idle => (label.idle, ink.dim),
+        ChatState::Idle if chat.is_known && chat.since >= app.since() => {
+            (answered.as_str(), ink.good)
+        }
+        ChatState::Idle => (label.free, ink.dim),
         ChatState::Closed => (label.closed, ink.dim),
     };
     y = line(ui, r, y, label.now, text, color);
@@ -294,15 +331,19 @@ fn lead(ui: &mut Ui, app: &App, chat: &Chat, r: Rect) -> i32 {
     }
     let team = Filter::Chat(chat.id);
     let c: Counters = guild.counters(&team, app.since(), app.view_now());
-    y = line(ui, r, y, words.working, &c.working.to_string(), ink.warn);
-    y = line(ui, r, y, words.finished, &c.done.to_string(), ink.good);
-    y = line(ui, r, y, words.losses, &c.failed.to_string(), ink.bad);
-    y = line(ui, r, y, words.time, &clock(c.time), ink.text);
-    let tokens = short(c.tokens.headline(), app.lang);
-    y = line(ui, r, y, words.tokens, &tokens, ink.text);
+    if c.working + c.done + c.failed == 0 {
+        return y;
+    }
     y = rule(ui, r, y);
     ui.heading(r.x + 8, y, label.team);
     y += 13;
+    y = line(ui, r, y, words.working, &c.working.to_string(), ink.warn);
+    y = line(ui, r, y, words.finished, &c.done.to_string(), ink.good);
+    y = line(ui, r, y, words.losses, &c.failed.to_string(), ink.bad);
+    y = line(ui, r, y, words.time, &lasted(c.time, app.lang), ink.text);
+    let tokens = short(c.tokens.headline(), app.lang);
+    y = line(ui, r, y, words.tokens, &tokens, ink.text);
+    y = rule(ui, r, y);
     let left = Rect::new(r.x, y, r.w, r.bottom() - 6 - y);
     y + members(ui, app, chat.id, left)
 }
@@ -313,16 +354,21 @@ fn members(ui: &mut Ui, app: &App, chat: ChatId, r: Rect) -> i32 {
     let filter = Filter::Chat(chat);
     let mut team: Vec<&Agent> = guild.visible(&filter, app.since()).collect();
     team.sort_by_key(|a| (!a.is_working(), -a.started, a.id));
-    team.truncate((r.h / 13).max(0) as usize);
+    let rows = (r.h / 13).max(0) as usize;
+    let more = (team.len() > rows).then(|| team.len() - rows.saturating_sub(1));
+    team.truncate(if more.is_some() {
+        rows.saturating_sub(1)
+    } else {
+        rows
+    });
     for (i, a) in team.iter().enumerate() {
         let id: AgentId = a.id;
         let row = Rect::new(r.x + 5, r.y + 13 * i as i32, r.w - 10, 12);
         if ui.hot(row) {
             ui.c.soft_rect(row, ui.ink.raised);
         }
-        ui.c.rect(row.x + 3, row.y + 2, 3, 8, role_color(a.intro.role));
-        let task = font::fit(&a.intro.task, row.w - 28);
-        ui.c.text(row.x + 10, row.y, &task, ui.ink.text);
+        let task = font::fit(&a.intro.task, row.w - 22);
+        ui.c.text(row.x + 4, row.y, &task, ui.ink.text);
         let (sign, good) = mark(a.outcome());
         let color = match good {
             None => ui.ink.warn,
@@ -332,5 +378,17 @@ fn members(ui: &mut Ui, app: &App, chat: ChatId, r: Rect) -> i32 {
         ui.c.text_right(row.right() - 3, row.y, sign, color);
         ui.hit(row, Command::Select(ActorId::Worker(id)));
     }
-    13 * team.len() as i32
+    let shown = 13 * team.len() as i32;
+    let Some(more) = more.filter(|_| rows > 0) else {
+        return shown;
+    };
+    // The history shows all of them.
+    let row = Rect::new(r.x + 5, r.y + shown, r.w - 10, 12);
+    if ui.hot(row) {
+        ui.c.soft_rect(row, ui.ink.raised);
+    }
+    let text = format!("{} {more} →", labels(app.lang).more);
+    ui.c.text(row.x + 4, row.y, &text, ui.ink.dim);
+    ui.hit(row, Command::Team(chat));
+    shown + 13
 }

@@ -12,7 +12,7 @@ pub fn draw(ui: &mut Ui, app: &App, r: Rect) {
     ui.panel(r);
     let Some(replay) = &app.replay else { return };
     let y = r.y + 10;
-    let stopped = replay.paused || replay.is_over();
+    let stopped = replay.paused || replay.is_at_end();
     let mut x = r.x + 6;
     let mut button = |ui: &mut Ui, w: i32, text: &str, command| {
         ui.button(Rect::new(x, y, w, 16), text, false, command);

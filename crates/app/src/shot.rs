@@ -3,6 +3,7 @@
 
 use std::io;
 
+use guild_claude::Who;
 use guild_core::event::Millis;
 use guild_core::stage::ActorId;
 use guild_gfx::Canvas;
@@ -27,7 +28,7 @@ pub fn draw(args: &Args, lang: Lang) -> io::Result<()> {
     // Pictures never hold texts of real chats: these two panels are for the demo.
     let private = matches!(args.open, Panel::Result | Panel::Task);
     if args.demo || !private {
-        open(&mut show.app, &args.open);
+        show.open(&args.open);
     }
     let mut canvas = Canvas::new(args.size.0, args.size.1);
     if let Some(path) = &args.shot {
@@ -67,6 +68,39 @@ impl Show {
             let now = self.now as Millis;
             let events = self.demo.as_mut().map_or(Vec::new(), |demo| demo.poll(now));
             self.app.update(now, dt, &events);
+        }
+    }
+
+    fn open(&mut self, panel: &Panel) {
+        let app = &mut self.app;
+        match panel {
+            Panel::None => {}
+            Panel::Result => {
+                // The longest one has the most to look at.
+                let Some(demo) = &self.demo else { return };
+                let done = app.guild.agents.values().filter(|a| !a.is_working());
+                let reports = done.map(|a| (Who::Agent(a.id), demo.said(Who::Agent(a.id))));
+                let best = reports.max_by_key(|(_, report)| report.text.len());
+                if let Some((who, report)) = best {
+                    app.show_result(who, report);
+                }
+            }
+            Panel::Task => app.fill_demo_task(),
+            Panel::History | Panel::Help | Panel::Board => app.panel = panel.clone(),
+            Panel::Card => {
+                // Somebody with a long log makes the best card.
+                let best = app
+                    .stage
+                    .actors
+                    .iter()
+                    .filter_map(|a| match a.id {
+                        ActorId::Worker(id) => app.guild.agents.get(&id),
+                        ActorId::Lead(_) => None,
+                    })
+                    .max_by_key(|a| a.log.len())
+                    .map(|a| ActorId::Worker(a.id));
+                app.select(best);
+            }
         }
     }
 }
@@ -120,35 +154,4 @@ fn live(args: &Args, lang: Lang) -> io::Result<Show> {
     };
     show.run(1.0);
     Ok(show)
-}
-
-fn open(app: &mut App, panel: &Panel) {
-    match panel {
-        Panel::None => {}
-        Panel::Result => {
-            let done = app.guild.agents.values().filter(|a| !a.is_working());
-            let last = done.max_by_key(|a| (a.ended, a.id)).map(|a| a.id);
-            if let Some(id) = last {
-                app.show_demo_result(id);
-            }
-        }
-        Panel::Task => {
-            app.fill_demo_task();
-        }
-        Panel::History | Panel::Help | Panel::Board => app.panel = panel.clone(),
-        Panel::Card => {
-            // Somebody with a long log makes the best card.
-            let best = app
-                .stage
-                .actors
-                .iter()
-                .filter_map(|a| match a.id {
-                    ActorId::Worker(id) => app.guild.agents.get(&id),
-                    ActorId::Lead(_) => None,
-                })
-                .max_by_key(|a| a.log.len())
-                .map(|a| ActorId::Worker(a.id));
-            app.select(best);
-        }
-    }
 }

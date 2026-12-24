@@ -9,11 +9,13 @@ use guild_kit::palette::{banner_color, role_color};
 
 use super::Ui;
 use crate::app::App;
+use crate::text::labels;
 
 pub fn draw(ui: &mut Ui, app: &App, r: Rect) {
     ui.panel(r);
     let world = app.theme();
     let words = world.words(app.lang);
+    let label = labels(app.lang);
     let n = Role::ALL.len() as i32;
     let cell = (r.w - 8) / n;
     for role in Role::ALL {
@@ -59,5 +61,13 @@ pub fn draw(ui: &mut Ui, app: &App, r: Rect) {
         let bar = Rect::new(tx, r.y + 27, tw.min(60), 4);
         let part = skill.step as f32 / skill.step_len.max(1) as f32;
         ui.bar(bar, part, role_color(role));
+        ui.tip(Rect::new(x, r.y + 3, cell, r.h - 4), || {
+            let left = skill.step_len - skill.step;
+            vec![
+                format!("{}: {}", words.role(role), label.roles_do[role.index()]),
+                format!("{}: {}", label.tip_done_role, skill.runs),
+                format!("{}: {left}", label.tip_next),
+            ]
+        });
     }
 }

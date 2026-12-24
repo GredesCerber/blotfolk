@@ -16,6 +16,8 @@ prototype: it works, and it will change.
 
 - **Waiting for you.** Chats that need an answer or a permission are on top of the list and wave a
   hand in the house. One click opens exactly that chat in the Claude desktop app.
+- **Answered.** A chat that has finished while you were elsewhere gets a letter over its head and
+  a mark on the left, until you open it from here.
 - **Read the result** of a finished agent on a sheet, with its pull requests, links and files as
   buttons.
 - **Board:** waiting for you, in work, answered. It fills itself from your chats.
@@ -33,12 +35,14 @@ prototype: it works, and it will change.
 - **Trouble.** A command that looks like a test, a lint or a build and fails lets a monster
   out, and the agent fights it until the check passes. A plan limit puts an agent to sleep, an error or a stop shows at once, a run
   whose chat was closed vanishes in smoke. A chat that waits for you waves its hand.
-- **Numbers.** Working, done, failed, time, tokens; by project and by chat.
-- **A card** for everybody you click: role, task, model, time, tokens, last actions.
+- **Numbers.** Working, done, failed, time, tokens; by project and by chat. Point at one to learn
+  what it counts, click it to see the runs behind it.
+- **A card** for everybody you click: role, task, model, time, tokens, last actions, and in plain
+  words why a run did not end well.
 - **History of the last 24 hours** and a **replay** of any finished run, like a recording.
 - **Levels.** Roles gain experience with every finished run whose transcript is still there
   (Claude Code deletes old ones, so a level can fall).
-- **A legend** behind the `?` button explains every sign.
+- **A legend** behind the `?` button explains every sign; pointing at a room names it.
 
 | A card | The day | The legend |
 | --- | --- | --- |
@@ -55,7 +59,7 @@ agent-guild --world dnd     start in the guild hall
 agent-guild --help          everything else, also pictures and GIFs without a window
 ```
 
-Keys: `W` goes to the chat that waits for you, `B` board, `N` new task, `Tab` switches the world, `H` history, `L` language (Russian / English), `Esc` closes,
+Keys: `W` goes to the chat that waits for you, `B` board, `N` new task, `Tab` switches the world, `H` history, `L` language (Russian / English), `Esc` goes back,
 `Space` pauses a replay, `F1` explains the signs, `F11` fills the screen.
 
 ## Privacy and safety
@@ -89,6 +93,11 @@ Made for Windows 11 and tried on one laptop so far. The layout of the code is in
 
 - The transcript format is internal to Claude Code and can change with any version. The app
   then shows "unknown" where it does not understand something.
+- The numbers were compared with an independent count of the same transcripts
+  (`scripts/count.mjs` and the `compare` example): 229 runs of a day, the same outcome, tokens, start
+  and end for every one that had ended.
+- Tokens are those of the subagents. The chats themselves are not counted: their transcripts are
+  too large to be read whole.
 - Transcripts are written in portions, so an action appears up to a few seconds late.
 - Opening an existing chat uses an address of the Claude desktop app that is not documented for
   users (checked with version 19.56994 on Windows). If it stops working, the chat has to be found

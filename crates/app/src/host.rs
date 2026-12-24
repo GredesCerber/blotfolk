@@ -35,6 +35,7 @@ pub fn run(args: &Args, lang: Lang) -> Result<(), String> {
     let now = feed::now();
     let mode = if args.demo { Mode::Demo } else { Mode::Live };
     let mut app = App::new(mode, args.world, lang, now, feed::local_offset());
+    app.is_new_here = true;
     let feed = if args.demo {
         let demo = Demo::new(now, lang);
         app.begin(&demo.past());

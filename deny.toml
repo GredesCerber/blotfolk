@@ -12,7 +12,10 @@ yanked = "deny"
 
 [licenses]
 confidence-threshold = 0.93
-# BSL-1.0 (Boost) is permissive too; the clipboard crates of Windows use it.
+# BSL-1.0 is the Boost licence: OSI-approved, permissive, and the only one of the list that does
+# not ask for its text next to a compiled program. Two small crates have it, `clipboard-win` and
+# `error-code`: `arboard` reads the clipboard with them on Windows (Ctrl+V in the task form).
+# Reading it by hand would save them for some forty lines of unsafe code: not worth it.
 allow = ["MIT", "Apache-2.0", "BSD-3-Clause", "BSL-1.0", "ISC", "Unicode-3.0", "Zlib"]
 
 [bans]

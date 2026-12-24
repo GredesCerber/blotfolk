@@ -10,13 +10,13 @@ use guild_kit::palette::{banner_color, role_color};
 use super::{Command, Ui};
 use crate::app::App;
 use crate::edit::TextField;
-use crate::text::{clock, labels, short, wrap};
+use crate::text::{labels, lasted, short, wrap};
 
 const WIDTH: i32 = 380;
 /// Width of the text inside the field.
 pub const FIELD_WIDTH: i32 = WIDTH - 30;
 pub const FIELD_LINE: i32 = 11;
-const FIELD_LINES: usize = 7;
+const FIELD_LINES: usize = 6;
 /// More projects and agent types than this do not help to choose.
 const MOST: usize = 12;
 
@@ -44,9 +44,9 @@ pub fn draw(ui: &mut Ui, app: &App, scene: Rect) {
 
     let mut y = r.y + 25;
     ui.heading(r.x + 10, y, label.where_);
-    let folders = app.guild.folders();
+    let folders = &app.task_lists.0;
     let projects = folders.iter().take(MOST).map(|(name, folder)| Chip {
-        text: project_name(name, folder, &folders),
+        text: project_name(name, folder, folders),
         color: banner_color(app.guild.banner(name)),
         on: app.task.project.as_ref() == Some(folder),
         command: Command::Project(folder.clone()),
@@ -63,32 +63,51 @@ pub fn draw(ui: &mut Ui, app: &App, scene: Rect) {
         on: app.task.kind.is_none(),
         command: Command::Kind(None),
     };
-    let kinds = app.guild.kinds();
-    let kinds = kinds.iter().take(MOST).map(|(name, _)| Chip {
-        text: name.to_string(),
-        color: role_color(Role::from_type(name, None)),
-        on: app.task.kind.as_ref() == Some(name),
-        command: Command::Kind(Some(name.clone())),
-    });
+    // The names people have in the house; the real type is below.
+    let kinds = &app.task_lists.1;
+    let role_of = |name: &str| Role::from_type(name, None);
+    let chip = |name: &Arc<str>| {
+        let role = role_of(name);
+        let same = kinds.iter().take(MOST).filter(|k| role_of(k) == role);
+        let text = match same.count() {
+            0 | 1 => words.role(role).to_string(),
+            _ => format!("{}: {}", words.role(role), short_type(name)),
+        };
+        Chip {
+            text,
+            color: role_color(role),
+            on: app.task.kind.as_ref() == Some(name),
+            command: Command::Kind(Some(name.clone())),
+        }
+    };
+    let chosen = kinds.iter().take(MOST).map(chip);
     y = chips(
         ui,
         r,
         y + 12,
-        [itself].into_iter().chain(kinds).collect(),
+        [itself].into_iter().chain(chosen).collect(),
         2,
-    ) + 4;
+    );
+    let about = match &app.task.kind {
+        None => label.chat_does.to_string(),
+        Some(kind) => {
+            let does = label.roles_do[role_of(kind).index()];
+            let mut text = format!("{kind}: {does}.");
+            if let Some((time, tokens)) = app.guild.usual(kind) {
+                let time = lasted(time, app.lang);
+                let tokens = short(tokens, app.lang);
+                text += &format!(" {} {time}, {tokens} {}.", label.usual, label.of_tokens);
+            }
+            text
+        }
+    };
+    // Always two lines: the field below does not jump.
+    for (n, line) in wrap(&about, r.w - 20, 2).iter().enumerate() {
+        ui.c.text(r.x + 10, y + 11 * n as i32, line, ink.dim);
+    }
+    y += 26;
 
     ui.heading(r.x + 10, y, label.what);
-    if let Some((time, tokens)) = app.task.kind.as_ref().and_then(|k| app.guild.usual(k)) {
-        let text = format!(
-            "{}: {}, {} {}",
-            label.usual,
-            clock(time),
-            short(tokens, app.lang),
-            label.of_tokens
-        );
-        ui.c.text_right(r.right() - 10, y, &text, ink.dim);
-    }
     y += 13;
     let field = Rect::new(r.x + 9, y, r.w - 18, FIELD_LINE * FIELD_LINES as i32 + 8);
     ui.c.fill(field, ink.border);
@@ -109,13 +128,12 @@ pub fn draw(ui: &mut Ui, app: &App, scene: Rect) {
         ui.button(back, label.restore, false, Command::Restore);
     }
     let send = Rect::new(r.x + 10, r.bottom() - 24, r.w - 20, 18);
-    let ready = app.is_task_ready();
-    let command = if ready {
-        Command::SendTask
-    } else {
-        Command::Nothing
-    };
-    ui.button(send, label.send_task, ready, command);
+    ui.button(
+        send,
+        label.send_task,
+        app.is_task_ready(),
+        Command::SendTask,
+    );
 }
 
 /// The name of a project; one that is not the only one has its parent folder with it.
@@ -128,6 +146,15 @@ fn project_name(name: &Arc<str>, folder: &str, all: &[(Arc<str>, Arc<str>)]) -> 
         Some(parent) => format!("{parent}/{name}"),
         None => name.to_string(),
     }
+}
+
+/// `ecc:typescript-reviewer` is `typescript` among the reviewers.
+fn short_type(name: &str) -> &str {
+    let name = name.rsplit(':').next().unwrap_or(name);
+    ["-reviewer", "-build-resolver", "-resolver"]
+        .iter()
+        .find_map(|end| name.strip_suffix(end))
+        .unwrap_or(name)
 }
 
 fn field_is_empty(app: &App) -> bool {

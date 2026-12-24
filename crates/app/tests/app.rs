@@ -1,6 +1,6 @@
 //! The whole app without a window: clicks, panels, replay, both worlds.
 
-use agent_guild::app::{App, Edit, Input, Key, MIN_SIZE, Mode, Pace, Request};
+use agent_guild::app::{App, Edit, Input, Key, MIN_SIZE, Mode, Only, Pace, Request};
 use agent_guild::args::Panel;
 use agent_guild::demo::{Demo, LOOP, PICTURE_TIME};
 use agent_guild::feed::Order;
@@ -431,10 +431,9 @@ fn a_task_is_written_and_goes_to_claude() {
     assert!(show.app.is_typing());
     let project = show.app.places(&Command::Project(folder.as_str().into()));
     show.click(project[0].x + 3, project[0].y + 3);
-    assert!(
-        show.app.places(&Command::SendTask).is_empty(),
-        "no text yet"
-    );
+    let send = show.app.places(&Command::SendTask);
+    assert_eq!(show.click(send[0].x + 3, send[0].y + 3), None);
+    assert!(show.app.notice.is_some(), "it says that there is no text");
 
     // Letters that are commands elsewhere are letters here.
     show.app.input(Input::Text("Hello, хлеб".to_string()));
@@ -581,4 +580,189 @@ fn the_work_of_the_night_is_there_in_the_morning() {
     assert_eq!(count(&show.app), runs);
     show.app.update(show.now + 25 * hour, 0.1, &[]);
     assert!(count(&show.app) < runs);
+}
+
+/// What the first people who saw the app stumbled over.
+mod first_meeting {
+    use super::*;
+
+    fn state(chat: ChatId, state: ChatState, at: Millis) -> Event {
+        Event::new(at, EventKind::ChatState { chat, state })
+    }
+
+    #[test]
+    fn an_answer_is_announced_until_somebody_looks() {
+        let door = Door::App("local_01234567-89ab-cdef-0123-456789abcdef".into());
+        let open = Some(Request::Open(Target::Chat(door.clone())));
+        let (mut show, chat) = waiting_show(door);
+        assert!(!show.app.is_news(chat));
+        show.now += 1000;
+        let events = [
+            state(chat, ChatState::Busy, show.now - 900),
+            state(chat, ChatState::Idle, show.now),
+        ];
+        show.app.update(show.now, 0.1, &events);
+        show.draw();
+        assert!(show.app.is_news(chat));
+        // It is the latest answer in the left column; a click opens the chat.
+        let row = show.app.places(&Command::OpenChat(chat));
+        assert_eq!(show.click(row[0].x + 5, row[0].y + 5), open);
+        assert!(!show.app.is_news(chat), "seen");
+        // An old record that is read late is no news.
+        let old = [
+            state(chat, ChatState::Busy, PICTURE_TIME - 9000),
+            state(chat, ChatState::Idle, PICTURE_TIME - 5000),
+        ];
+        show.app.update(show.now + 100, 0.1, &old);
+        assert!(!show.app.is_news(chat));
+    }
+
+    #[test]
+    fn the_letter_in_the_house_opens_the_chat() {
+        let door = Door::App("local_01234567-89ab-cdef-0123-456789abcdef".into());
+        let (mut show, chat) = waiting_show(door.clone());
+        let end = state(chat, ChatState::Idle, show.now + 1);
+        show.now += 100;
+        show.app.update(show.now, 0.1, &[end]);
+        show.run(20);
+        let lead = show.app.stage.actor(ActorId::Lead(chat)).unwrap().clone();
+        assert!(lead.is_settled() && !lead.asking);
+        let (dx, dy) = scene_corner();
+        let (x, y) = (dx + lead.x as i32, dy + lead.y as i32 - 38);
+        assert!(show.app.is_clickable(x, y));
+        let target = Request::Open(Target::Chat(door));
+        assert_eq!(show.click(x, y), Some(target));
+    }
+
+    #[test]
+    fn nothing_moves_when_somebody_begins_to_wait() {
+        let mut show = Show::at(20, Lang::Ru);
+        let all = Command::Filter(Filter::All);
+        assert!(show.app.guild.waiting().is_empty());
+        let before = show.app.places(&all);
+        show.run(20);
+        assert_eq!(show.app.guild.waiting().len(), 1);
+        assert_eq!(show.app.places(&all), before);
+    }
+
+    #[test]
+    fn projects_keep_their_places_under_the_mouse() {
+        let mut show = Show::at(20, Lang::Ru);
+        let names =
+            |app: &App| -> Vec<_> { app.projects().iter().map(|p| p.name.clone()).collect() };
+        let before = names(&show.app);
+        let mut changed = false;
+        for _ in 0..LOOP {
+            show.app.input(Input::Move(30, 150));
+            show.run(1);
+            let mut free = show.app.guild.projects(show.app.since());
+            free.sort_by_key(|p| p.working == 0 && !p.busy && !p.asking);
+            changed |= free
+                .iter()
+                .map(|p| p.name.clone())
+                .ne(before.iter().cloned());
+            assert_eq!(names(&show.app), before);
+        }
+        assert!(changed, "there was a reason to move");
+    }
+
+    #[test]
+    fn a_counter_leads_to_its_runs() {
+        let mut show = Show::at(60, Lang::En);
+        let place = show.app.places(&Command::Show(Only::Failed));
+        show.click(place[0].x + 4, place[0].y + 4);
+        assert_eq!(
+            (show.app.panel.clone(), show.app.only),
+            (Panel::History, Only::Failed)
+        );
+        let bad: Vec<AgentId> = show
+            .app
+            .guild
+            .agents
+            .values()
+            .filter(|a| a.outcome().is_some_and(|o| !o.is_good()))
+            .map(|a| a.id)
+            .collect();
+        assert!(!bad.is_empty());
+        let good = AgentId::of("demo-past-1");
+        let row = |show: &Show, id| {
+            let places = show.app.places(&Command::Select(ActorId::Worker(id)));
+            places.into_iter().find(|r| r.x > 300)
+        };
+        assert!(row(&show, good).is_none(), "only those that failed");
+        // From the list to a card, and back with Esc.
+        let first = row(&show, bad[0]).unwrap();
+        show.click(first.x + 5, first.y + 5);
+        assert_eq!(show.app.panel, Panel::Card);
+        show.key(Key::Escape);
+        assert_eq!(
+            (show.app.panel.clone(), show.app.only),
+            (Panel::History, Only::Failed)
+        );
+        show.key(Key::Escape);
+        assert_eq!(show.app.panel, Panel::None);
+        show.key(Key::History);
+        assert_eq!(show.app.only, Only::All);
+    }
+
+    #[test]
+    fn the_monster_leads_to_whoever_fights_it() {
+        let mut show = Show::at(45, Lang::En);
+        let fighter = show.app.fighter().expect("a check has failed").id;
+        let (dx, dy) = scene_corner();
+        let (x, y) = (dx + 460, dy + 262);
+        assert!(show.app.is_clickable(x, y));
+        show.click(x, y);
+        assert_eq!(show.app.selected, Some(ActorId::Worker(fighter)));
+    }
+
+    #[test]
+    fn a_replay_does_not_show_the_present() {
+        let mut show = Show::at(30, Lang::En);
+        show.watch(AgentId::of("demo-past-3"));
+        show.draw();
+        assert!(show.app.places(&Command::Filter(Filter::All)).is_empty());
+        let back = show.app.places(&Command::StopReplay);
+        show.click(back[0].x + 5, back[0].y + 5);
+        assert!(show.app.replay.is_none());
+    }
+
+    #[test]
+    fn a_result_leads_to_its_chat() {
+        let mut show = Show::at(60, Lang::En);
+        let agent = AgentId::of("demo-past-1");
+        let report = show.demo.said(Who::Agent(agent));
+        show.app.show_result(Who::Agent(agent), report);
+        show.draw();
+        let chat = show.app.guild.agents[&agent].intro.chat;
+        assert!(!show.app.places(&Command::OpenChat(chat)).is_empty());
+        // Both the button and the address in the text open the page.
+        assert!(show.app.places(&Command::Link(0)).len() >= 2);
+    }
+
+    #[test]
+    fn every_panel_fits_in_both_languages_and_worlds() {
+        for lang in [Lang::Ru, Lang::En] {
+            let mut show = Show::at(60, lang);
+            for _ in 0..2 {
+                for key in [
+                    Key::Help,
+                    Key::Board,
+                    Key::NewTask,
+                    Key::Escape,
+                    Key::History,
+                ] {
+                    show.key(key);
+                    for x in (5..MIN_SIZE.0).step_by(45) {
+                        for y in [8, 40, 70, 90, 200, 345] {
+                            show.app.input(Input::Move(x, y));
+                            show.draw();
+                        }
+                    }
+                }
+                show.key(Key::Escape);
+                show.key(Key::World);
+            }
+        }
+    }
 }

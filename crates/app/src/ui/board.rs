@@ -10,7 +10,7 @@ use guild_kit::palette::banner_color;
 
 use super::{Command, Ui, chat_title};
 use crate::app::App;
-use crate::text::{hour, labels, wrap};
+use crate::text::{helpers, hour, labels, wrap};
 
 const CARD: i32 = 50;
 
@@ -36,22 +36,15 @@ pub fn draw(ui: &mut Ui, app: &App, scene: Rect) {
         Command::NewTask,
     );
 
-    let since = app.since();
-    let mut chats: Vec<&Chat> = app.guild.chats.values().collect();
-    chats.sort_by_key(|c| (-c.since, c.id));
-    let of = |state: ChatState| -> Vec<&Chat> {
-        let mine = |c: &&&Chat| c.state == state && (state != ChatState::Idle || c.since >= since);
-        chats.iter().filter(mine).copied().collect()
-    };
+    let mut busy: Vec<&Chat> = app.guild.chats.values().collect();
+    busy.retain(|c| c.state == ChatState::Busy);
+    busy.sort_by_key(|c| (-c.since, c.id));
+    let answered = app.guild.answered(app.since());
+    let ink = ui.ink;
     let columns = [
-        (label.waits, app.guild.waiting(), ui.ink.warn, ""),
-        (label.in_work, of(ChatState::Busy), ui.ink.good, ""),
-        (
-            label.answered,
-            of(ChatState::Idle),
-            ui.ink.dim,
-            label.answered_hint,
-        ),
+        (label.waits, app.guild.waiting(), ink.warn, label.waits_hint),
+        (label.in_work, busy, ink.dim, label.work_hint),
+        (label.answered, answered, ink.good, label.answered_hint),
     ];
     let cw = (r.w - 14) / 3;
     for (i, (title, list, color, hint)) in columns.iter().enumerate() {
@@ -74,10 +67,8 @@ fn column(
     let end = ui.c.text(r.x + 5, r.y + 5, title, ink.text);
     ui.c.text(end + 5, r.y + 5, &list.len().to_string(), color);
     let mut y = r.y + 19;
-    if !hint.is_empty() {
-        ui.c.text(r.x + 5, y - 2, &font::fit(hint, r.w - 8), ink.dim);
-        y += 11;
-    }
+    ui.c.text(r.x + 5, y - 2, &font::fit(hint, r.w - 8), ink.dim);
+    y += 11;
     if list.is_empty() {
         let empty = labels(app.lang).empty;
         ui.c.text_center(r.x + r.w / 2, y + 14, empty, ink.dim);
@@ -87,7 +78,7 @@ fn column(
     let page = Rect::new(r.x + 3, y, r.w - 6, r.bottom() - y - 2);
     let height = (CARD + 3) * list.len() as i32;
     let scroll = app.board_scroll.min((height - page.h).max(0));
-    ui.board_scroll = ui.board_scroll.max(scroll);
+    ui.scroll.board = ui.scroll.board.max(scroll);
     for (n, chat) in list.iter().enumerate() {
         let area = Rect::new(page.x, y + (CARD + 3) * n as i32 - scroll, page.w, CARD);
         if area.y >= page.y && area.bottom() <= page.bottom() {
@@ -123,13 +114,25 @@ fn card(ui: &mut Ui, app: &App, r: Rect, chat: &Chat) {
     let status = match chat.state {
         ChatState::Asking if chat.at.needs_permission => label.wants_permission.to_string(),
         ChatState::Asking => label.wants_answer.to_string(),
-        ChatState::Busy if working > 0 => format!("{}: {working}", label.helpers),
+        ChatState::Busy if working > 0 => helpers(working, app.lang),
         ChatState::Busy => words.action(chat.action).to_string(),
         _ => chat.project.to_string(),
     };
     ui.c.text(r.x + 8, y, &font::fit(&status, r.w - 12), ink.dim);
+    // Since when it works or waits, and when it answered.
     let time = hour(chat.since, app.offset);
-    ui.c.text(r.x + 8, r.y + 37, &time, ink.dim);
+    let time = match chat.state {
+        ChatState::Idle | ChatState::Closed => time,
+        _ => format!("{} {time}", label.since),
+    };
+    let end = ui.c.text(r.x + 8, r.y + 37, &time, ink.dim);
+    if chat.state == ChatState::Idle && app.is_news(chat.id) {
+        ui.c.rect(end + 4, r.y + 41, 4, 4, ink.good);
+    }
+    if chat.state == ChatState::Busy {
+        let project = font::fit(&chat.project, r.right() - end - 12);
+        ui.c.text_right(r.right() - 4, r.y + 37, &project, ink.dim);
+    }
     if chat.state != ChatState::Busy {
         let w = font::width(label.read) + 10;
         let read = Rect::new(r.right() - w - 3, r.y + 35, w, 13);

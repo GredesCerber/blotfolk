@@ -1,15 +1,15 @@
 //! Runs of the day, newest first.
 
 use guild_core::event::Outcome;
-use guild_core::model::Agent;
+use guild_core::model::{Agent, Filter};
 use guild_core::stage::ActorId;
 use guild_gfx::canvas::Rect;
 use guild_gfx::font;
-use guild_kit::palette::{banner_color, role_color};
+use guild_kit::palette::banner_color;
 
-use super::{Command, Ui};
-use crate::app::App;
-use crate::text::{clock, hour, labels, short};
+use super::{Command, Ui, chat_title};
+use crate::app::{App, Only};
+use crate::text::{hour, labels, lasted, short};
 
 const ROW: i32 = 25;
 
@@ -30,7 +30,31 @@ pub fn draw(ui: &mut Ui, app: &App, scene: Rect) {
     let r = Rect::new(scene.right() - w - 6, scene.y + 6, w, scene.h - 12);
     ui.sheet(r);
     let words = app.theme().words(app.lang);
-    ui.c.text(r.x + 8, r.y + 6, words.history, ui.ink.text);
+    let label = labels(app.lang);
+    let only = match app.only {
+        Only::All => None,
+        Only::Working => Some(words.working),
+        Only::Done => Some(words.finished),
+        Only::Failed => Some(words.losses),
+    };
+    let of = match &app.filter {
+        Filter::All => None,
+        Filter::Project(name) => Some(name.to_string()),
+        Filter::Chat(id) => app.guild.chats.get(id).map(|c| chat_title(c, app.lang)),
+    };
+    // What is shown: everything, or only one kind of runs, or of one project.
+    let mut title = only.unwrap_or(words.history).to_string();
+    if let Some(of) = of {
+        title = format!("{title}: {of}");
+    }
+    let mut room = r.w - 60;
+    if only.is_some() {
+        let w = font::width(label.all) + 12;
+        room -= w + 4;
+        let all = Rect::new(r.right() - 48 - w, r.y + 4, w, 14);
+        ui.button(all, label.all, false, Command::Show(Only::All));
+    }
+    ui.c.text(r.x + 8, r.y + 6, &font::fit(&title, room), ui.ink.text);
     ui.button(
         Rect::new(r.right() - 21, r.y + 4, 16, 14),
         "✗",
@@ -39,20 +63,30 @@ pub fn draw(ui: &mut Ui, app: &App, scene: Rect) {
     );
 
     let since = app.since();
-    let mut runs: Vec<&Agent> = app.guild.visible(&app.filter, since).collect();
+    let kind = |a: &&Agent| match app.only {
+        Only::All => true,
+        Only::Working => a.is_working(),
+        Only::Done => a.outcome().is_some_and(Outcome::is_good),
+        Only::Failed => a.outcome().is_some_and(|o| !o.is_good()),
+    };
+    let mut runs: Vec<&Agent> = app.guild.visible(&app.filter, since).filter(kind).collect();
     runs.sort_by_key(|a| (-a.started, a.id));
     let total = runs.len().to_string();
     ui.c.text_right(r.right() - 28, r.y + 6, &total, ui.ink.dim);
 
     let list = Rect::new(r.x + 4, r.y + 22, r.w - 8, r.h - 26);
     if runs.is_empty() {
-        let text = labels(app.lang).nothing_today;
-        ui.c.text_center(list.x + list.w / 2, list.y + 30, text, ui.ink.dim);
+        ui.c.text_center(
+            list.x + list.w / 2,
+            list.y + 30,
+            label.nothing_today,
+            ui.ink.dim,
+        );
         return;
     }
     let height = ROW * runs.len() as i32;
     let scroll = app.history_scroll.min((height - list.h).max(0));
-    ui.history_scroll = scroll;
+    ui.scroll.history = scroll;
     for (i, a) in runs.iter().enumerate() {
         let area = Rect::new(
             list.x,
@@ -69,9 +103,8 @@ pub fn draw(ui: &mut Ui, app: &App, scene: Rect) {
         ui.c.within(seen, |c| {
             let r = Rect::new(0, area.y - seen.y, area.w, area.h);
             c.soft_rect(r, if hot { ink.active } else { ink.raised });
-            c.rect(r.x + 3, r.y + 3, 3, r.h - 6, role_color(a.intro.role));
             let banner = banner_color(app.guild.banner(&app.guild.project_of(a.intro.chat)));
-            c.rect(r.x + 6, r.y + 3, 2, r.h - 6, banner);
+            c.rect(r.x + 4, r.y + 3, 3, r.h - 6, banner);
             let (sign, good) = mark(a.outcome());
             let color = match good {
                 None => ink.warn,
@@ -87,17 +120,17 @@ pub fn draw(ui: &mut Ui, app: &App, scene: Rect) {
             );
             let time = hour(a.started, app.offset);
             let mut x = c.text(r.x + 12, r.y + 13, &time, ink.dim) + 6;
-            // How it ended says more than who it was, when it did not end well.
-            let (word, tone) = match a.outcome() {
-                Some(o) if !o.is_good() => (words.outcome(o), ink.bad),
-                _ => (words.role(a.intro.role), ink.dim),
+            x = c.text(x, r.y + 13, words.role(a.intro.role), ink.dim);
+            let took = lasted(a.duration(app.now), app.lang);
+            let tokens = short(a.tokens.headline(), app.lang);
+            let end = match a.outcome() {
+                Some(o) if !o.is_good() => {
+                    let word = font::fit(words.outcome(o), r.right() - x - 14);
+                    x = c.text(x + 6, r.y + 13, &word, ink.bad);
+                    took
+                }
+                _ => format!("{took}  {tokens}"),
             };
-            x = c.text(x, r.y + 13, &font::fit(word, 92), tone);
-            let end = format!(
-                "{}  {}",
-                clock(a.duration(app.now)),
-                short(a.tokens.headline(), app.lang)
-            );
             if x + font::width(&end) + 8 < r.right() {
                 c.text_right(r.right() - 4, r.y + 13, &end, ink.dim);
             }

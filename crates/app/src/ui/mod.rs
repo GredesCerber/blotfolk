@@ -16,13 +16,14 @@ use std::sync::Arc;
 
 use guild_claude::Who;
 use guild_core::event::{AgentId, ChatId};
+use guild_core::layout::{self, Place};
 use guild_core::model::{Chat, Filter};
 use guild_core::stage::ActorId;
 use guild_gfx::canvas::{Color, Rect, alpha, mix, rgb};
 use guild_gfx::{Canvas, font};
 use guild_kit::{Ink, Lang, PANELS};
 
-use crate::app::App;
+use crate::app::{App, Mode, Only};
 use crate::args::Panel;
 use crate::text::labels;
 
@@ -54,6 +55,10 @@ pub enum Command {
     /// Take the task handed over last back into the form.
     Restore,
     History,
+    /// The history with only these runs.
+    Show(Only),
+    /// The history of one chat.
+    Team(ChatId),
     Filter(Filter),
     Select(ActorId),
     /// Go to the chat where it is open.
@@ -98,28 +103,60 @@ pub fn chat_title(chat: &Chat, lang: Lang) -> String {
     }
 }
 
+/// How far the lists are scrolled.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Scrolls {
+    pub projects: i32,
+    pub history: i32,
+    pub reading: i32,
+    pub board: i32,
+}
+
+/// A few lines about the thing under the mouse.
+struct Tip {
+    area: Rect,
+    lines: Vec<(String, Color)>,
+}
+
 /// Drawing tools shared by the panels.
 pub(crate) struct Ui<'a> {
     pub c: &'a mut Canvas,
     pub ink: &'static Ink,
     pub mouse: Option<(i32, i32)>,
     pub hits: Vec<Hit>,
-    pub projects_scroll: i32,
-    pub history_scroll: i32,
-    pub reading_scroll: i32,
-    pub board_scroll: i32,
+    pub scroll: Scrolls,
+    tip: Option<Tip>,
 }
 
 /// What the panels give back: places to click and scroll positions within bounds.
 pub struct Drawn {
     pub hits: Vec<Hit>,
-    pub board_scroll: i32,
-    pub projects_scroll: i32,
-    pub history_scroll: i32,
-    pub reading_scroll: i32,
+    pub scroll: Scrolls,
 }
 
-impl Ui<'_> {
+impl<'a> Ui<'a> {
+    pub fn new(c: &'a mut Canvas, ink: &'static Ink, mouse: Option<(i32, i32)>) -> Self {
+        Self {
+            c,
+            ink,
+            mouse,
+            hits: Vec::new(),
+            scroll: Scrolls::default(),
+            tip: None,
+        }
+    }
+
+    /// Explains this area while the mouse is over it: the first line is the main one.
+    pub fn tip(&mut self, area: Rect, lines: impl FnOnce() -> Vec<String>) {
+        if self.hot(area) {
+            let ink = self.ink;
+            let tone = |n| if n == 0 { ink.text } else { ink.dim };
+            let lines = lines().into_iter().enumerate();
+            let lines = lines.map(|(n, line)| (line, tone(n))).collect();
+            self.tip = Some(Tip { area, lines });
+        }
+    }
+
     pub fn hot(&self, r: Rect) -> bool {
         self.mouse.is_some_and(|(x, y)| r.contains(x, y))
     }
@@ -187,16 +224,8 @@ impl Ui<'_> {
 /// Draws all panels.
 pub fn draw(c: &mut Canvas, app: &App) -> Drawn {
     let (w, h) = (c.width(), c.height());
-    let mut ui = Ui {
-        c,
-        ink: app.theme().ink(),
-        mouse: app.mouse,
-        hits: Vec::new(),
-        projects_scroll: 0,
-        history_scroll: app.history_scroll,
-        reading_scroll: 0,
-        board_scroll: 0,
-    };
+    let mut ui = Ui::new(c, app.theme().ink(), app.mouse);
+    ui.scroll.history = app.history_scroll;
     let scene = scene_area(w, h);
     top::draw(&mut ui, app, Rect::new(0, 0, w, TOP_HEIGHT));
     side::draw(
@@ -211,6 +240,8 @@ pub fn draw(c: &mut Canvas, app: &App) -> Drawn {
         roster::draw(&mut ui, app, bottom);
     }
     match app.panel {
+        // The sheet takes the place of the panel it was opened from.
+        _ if app.reading.is_some() => {}
         Panel::None | Panel::Result => {}
         Panel::Board => board::draw(&mut ui, app, scene),
         Panel::Task => task::draw(&mut ui, app, scene),
@@ -221,25 +252,101 @@ pub fn draw(c: &mut Canvas, app: &App) -> Drawn {
     if let Some(sheet) = &app.reading {
         reading::draw(&mut ui, app, sheet, scene);
     }
+    around_the_mouse(&mut ui, app, scene);
+    if let Some(tip) = ui.tip.take() {
+        explain(&mut ui, &tip, (w, h));
+    }
+    let label = labels(app.lang);
+    if app.replay.is_some() && app.panel != Panel::Help {
+        note(&mut ui, label.replay, scene, scene.y + 4);
+    }
+    if app.is_new_here && app.panel == Panel::None && app.replay.is_none() {
+        let text = match app.mode {
+            Mode::Live => label.welcome,
+            Mode::Demo => label.welcome_demo,
+        };
+        note(&mut ui, text, scene, scene.y + 4);
+    }
+    // At the top: the button that caused it is mostly at the bottom.
     if let Some((text, _)) = &app.notice {
-        notice(&mut ui, text, scene);
+        note(&mut ui, text, scene, scene.y + 4);
     }
     Drawn {
         hits: ui.hits,
-        projects_scroll: ui.projects_scroll,
-        history_scroll: ui.history_scroll,
-        reading_scroll: ui.reading_scroll,
-        board_scroll: ui.board_scroll,
+        scroll: ui.scroll,
     }
 }
 
-/// A short message over the scene.
-fn notice(ui: &mut Ui, text: &str, scene: Rect) {
-    let text = font::fit(text, scene.w - 40);
+/// A line of text on its own small panel over the scene.
+fn note(ui: &mut Ui, text: &str, scene: Rect, y: i32) {
+    let text = font::fit(text, scene.w - 24);
     let w = font::width(&text) + 18;
-    let r = Rect::new(scene.x + (scene.w - w) / 2, scene.bottom() - 26, w, 18);
+    let r = Rect::new(scene.x + (scene.w - w) / 2, y, w, 18);
     ui.c.rect(r.x + 2, r.y + 2, r.w, r.h, alpha(rgb(0), 90));
     ui.panel(r);
     ui.c.frame(r.inset(1), ui.ink.accent);
     ui.c.text(r.x + 9, r.y + 3, &text, ui.ink.text);
+}
+
+/// Draws a tip next to the thing it explains, without covering it.
+fn explain(ui: &mut Ui, tip: &Tip, (w, h): (i32, i32)) {
+    let width = tip.lines.iter().map(|(line, _)| font::width(line)).max();
+    let (tw, th) = (width.unwrap_or(0) + 12, 11 * tip.lines.len() as i32 + 6);
+    let a = tip.area;
+    let in_side = a.x < SIDE_WIDTH && a.y >= TOP_HEIGHT && a.bottom() <= h - BOTTOM_HEIGHT;
+    let (x, y) = if in_side {
+        (SIDE_WIDTH + 2, a.y)
+    } else if a.y < h / 2 {
+        (a.x, a.bottom() + 3)
+    } else {
+        (a.x, a.y - th - 3)
+    };
+    let x = x.min(w - tw - 3).max(2);
+    let y = y.min(h - th - 3).max(2);
+    let r = Rect::new(x, y, tw, th);
+    ui.c.rect(r.x + 2, r.y + 2, r.w, r.h, alpha(rgb(0), 90));
+    ui.c.fill(r, ui.ink.border);
+    ui.c.frame(r, ui.ink.shine);
+    for (n, (line, color)) in tip.lines.iter().enumerate() {
+        ui.c.text(x + 6, y + 3 + 11 * n as i32, line, *color);
+    }
+}
+
+/// Names the room under the mouse, and the trouble behind the monster.
+fn around_the_mouse(ui: &mut Ui, app: &App, scene: Rect) {
+    let house = app.scene();
+    let Some((x, y)) = app.mouse.filter(|(x, y)| scene.contains(*x, *y)) else {
+        return;
+    };
+    let covered = ui.hits.iter().any(|h| h.area.contains(x, y));
+    if covered || app.actor_under(x, y).is_some() {
+        return;
+    }
+    let Some(place) = layout::place_at(x - house.x, y - house.y) else {
+        return;
+    };
+    let label = labels(app.lang);
+    let words = app.theme().words(app.lang);
+    let n = Place::ALL.iter().position(|p| *p == place);
+    let mut text = format!(
+        "{}: {}",
+        words.place(place),
+        label.places_do[n.unwrap_or(0)]
+    );
+    if let (Place::Fight, Some(a)) = (place, app.fighter()) {
+        let (guild, _) = app.view();
+        text = format!(
+            "{}: {}, {} {}",
+            label.tip_fight,
+            guild.project_of(a.intro.chat),
+            words.role(a.intro.role),
+            label.tip_fighter
+        );
+    }
+    let text = font::fit(&text, house.w - 20);
+    let w = font::width(&text) + 12;
+    let r = Rect::new(house.x + (house.w - w) / 2, house.bottom() - 14, w, 13);
+    ui.c.fill(r, ui.ink.border);
+    ui.c.frame(r, ui.ink.shine);
+    ui.c.text(r.x + 6, r.y + 1, &text, ui.ink.text);
 }

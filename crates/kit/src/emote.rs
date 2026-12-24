@@ -115,6 +115,26 @@ pub fn draw_icon(c: &mut Canvas, action: Action, x: i32, y: i32) {
     c.sprite(&icon(action), &COLORS, x, y, false);
 }
 
+const LETTER: [&str; 7] = [
+    "ggggggggg",
+    "gwgwwwgwg",
+    "gwwgwgwwg",
+    "gwwwgwwwg",
+    "gwwwwwwwg",
+    "gwwwwwwwg",
+    "ggggggggg",
+];
+
+/// Draws the letter alone, for panels.
+pub fn draw_letter(c: &mut Canvas, x: i32, y: i32) {
+    c.sprite(&LETTER, &COLORS, x, y, false);
+}
+
+/// The letter over a chat that has answered; `(x, y)` is the point just above its head.
+pub fn letter(c: &mut Canvas, x: i32, y: i32) {
+    sign(c, x, y, PAPER, &LETTER);
+}
+
 fn bubble(c: &mut Canvas, x: i32, y: i32, paper: Color) -> Rect {
     let r = Rect::new(x - 7, y - 14, 15, 11);
     c.soft_rect(Rect::new(r.x + 1, r.y + 1, r.w, r.h), alpha(OUTLINE, 70));

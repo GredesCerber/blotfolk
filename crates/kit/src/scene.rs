@@ -21,11 +21,19 @@ pub struct Painter {
     scratch: Canvas,
 }
 
-/// Who gets a name tag.
+/// Who gets a name tag, and who a letter: chats that answered while nobody looked.
 #[derive(Clone, Debug, Default)]
 pub struct Marks {
     pub hover: Option<ActorId>,
     pub selected: Option<ActorId>,
+    pub news: Vec<ChatId>,
+}
+
+impl Marks {
+    fn has_letter(&self, a: &Actor) -> bool {
+        let is_news = matches!(a.id, ActorId::Lead(id) if self.news.contains(&id));
+        is_news && a.act == Act::Work && !a.asking
+    }
 }
 
 impl Painter {
@@ -86,7 +94,8 @@ impl Painter {
         let (walking, standing): (Vec<&Actor>, Vec<&Actor>) =
             order.iter().partition(|a| a.act == Act::Walk);
         for a in standing.into_iter().chain(walking) {
-            if named(a) || !emote::is_shown(a) {
+            let letter = marks.has_letter(a);
+            if named(a) || !(letter || emote::is_shown(a)) {
                 continue;
             }
             let (x, mut y) = spot_of(a);
@@ -101,7 +110,11 @@ impl Painter {
                 y -= 13;
             }
             taken.push(area);
-            emote::draw(c, a, x, y, time);
+            if letter {
+                emote::letter(c, x, y);
+            } else {
+                emote::draw(c, a, x, y, time);
+            }
         }
         if stage.hidden > 0 {
             let text = format!("+{}", stage.hidden);
@@ -189,15 +202,20 @@ fn hat_height(world: &dyn World, figure: Figure) -> i32 {
         .map_or(0, |hat| (-hat.at.1 - 6).max(0))
 }
 
-/// The chat whose raised hand (the bubble that calls its person) is at this point.
-pub fn raised_hand_at(stage: &Stage, x: i32, y: i32) -> Option<ChatId> {
-    let near = |a: &&Actor| {
+/// The chat whose sign over the head is at this point: a raised hand that calls its
+/// person, or the letter of one that is in the `news`.
+pub fn sign_at(stage: &Stage, news: &dyn Fn(ChatId) -> bool, (x, y): (i32, i32)) -> Option<ChatId> {
+    let near = |a: &Actor| {
         let (ax, ay) = spot_of(a);
         // Generous: the bubble hops, and hats differ in height.
         Rect::new(ax - 9, ay - 52, 19, 26).contains(x, y)
     };
-    let hands = stage.actors.iter().filter(|a| a.asking).filter(near);
-    let nearest = hands.min_by_key(|a| (spot_of(a).0 - x).abs())?;
+    let calls = |a: &&Actor| match a.id {
+        ActorId::Lead(id) => near(a) && (a.asking || (news(id) && a.act == Act::Work)),
+        ActorId::Worker(_) => false,
+    };
+    let signs = stage.actors.iter().filter(calls);
+    let nearest = signs.min_by_key(|a| (spot_of(a).0 - x).abs())?;
     match nearest.id {
         ActorId::Lead(id) => Some(id),
         ActorId::Worker(_) => None,

@@ -1,39 +1,74 @@
 //! The sheet with the last message of an agent or a chat, its links and files.
 
 use guild_claude::Who;
+use guild_core::event::{ChatState, Outcome};
 use guild_gfx::canvas::Rect;
 use guild_gfx::font;
 
+use super::card::reason;
+use super::history::mark;
 use super::{Command, READING_WIDTH, Ui, chat_title};
 use crate::app::{App, Reading};
-use crate::report::{Link, Tone};
+use crate::report::{Link, Report, Tone};
 use crate::text::labels;
 
 const LINE: i32 = 11;
 
+/// Heading, links and the button below; the text gets the rest.
+const FRAME: i32 = 82;
+
 pub fn draw(ui: &mut Ui, app: &App, sheet: &Reading, scene: Rect) {
-    let w = READING_WIDTH + 26;
-    let r = Rect::new(scene.x + (scene.w - w) / 2, scene.y + 6, w, scene.h - 12);
-    ui.sheet(r);
     let label = labels(app.lang);
     let ink = ui.ink;
+    let w = READING_WIDTH + 26;
+    // As high as the text needs.
+    let links = sheet.report.as_ref().map_or(0, |r| r.links.len()) as i32;
+    let need = FRAME + LINE * sheet.lines.len() as i32 + 21 * links.min(1) + 18 * (links / 4);
+    let h = need.clamp(130, scene.h - 12);
+    let r = Rect::new(
+        scene.x + (scene.w - w) / 2,
+        scene.y + (scene.h - h) / 2,
+        w,
+        h,
+    );
+    ui.sheet(r);
+    let mut chat = None;
+    let mut bad: Option<Outcome> = None;
     let (title, second) = match sheet.who {
         Who::Agent(id) => match app.guild.agents.get(&id) {
-            Some(a) => (
-                a.intro.task.to_string(),
-                app.theme().words(app.lang).role(a.intro.role).to_string(),
-            ),
+            Some(a) => {
+                chat = app.guild.chats.get(&a.intro.chat);
+                bad = a.outcome().filter(|o| !o.is_good());
+                (
+                    a.intro.task.to_string(),
+                    app.theme().words(app.lang).role(a.intro.role).to_string(),
+                )
+            }
             None => Default::default(),
         },
         Who::Chat(id) => match app.guild.chats.get(&id) {
-            Some(c) => (chat_title(c, app.lang), c.project.to_string()),
+            Some(c) => {
+                chat = Some(c);
+                (chat_title(c, app.lang), c.project.to_string())
+            }
             None => Default::default(),
         },
     };
     ui.c.text(r.x + 10, r.y + 7, &font::fit(&title, r.w - 40), ink.text);
-    ui.c.text(r.x + 10, r.y + 19, &font::fit(&second, r.w - 40), ink.dim);
+    let end =
+        ui.c.text(r.x + 10, r.y + 19, &font::fit(&second, 120), ink.dim);
+    if let Some(outcome) = bad {
+        // The text below is only as far as it got.
+        let text = format!("{} {}", mark(bad).0, reason(label, outcome));
+        let text = font::fit(&text, r.right() - 10 - end - 8);
+        ui.c.text(end + 8, r.y + 19, &text, ink.bad);
+    }
     let close = Rect::new(r.right() - 21, r.y + 5, 16, 14);
     ui.button(close, "✗", false, Command::Close);
+    if let Some(chat) = chat.filter(|c| c.state != ChatState::Closed) {
+        let b = Rect::new(r.x + 10, r.bottom() - 24, r.w - 20, 17);
+        ui.button(b, label.open_chat, true, Command::OpenChat(chat.id));
+    }
 
     let mut top = r.y + 34;
     let Some(report) = &sheet.report else {
@@ -62,10 +97,10 @@ pub fn draw(ui: &mut Ui, app: &App, sheet: &Reading, scene: Rect) {
     }
     ui.c.hline(r.x + 9, top - 2, r.w - 18, ink.border);
 
-    let page = Rect::new(r.x + 10, top + 2, READING_WIDTH + 6, r.bottom() - top - 8);
+    let page = Rect::new(r.x + 10, top + 2, READING_WIDTH + 6, r.bottom() - top - 32);
     let height = LINE * sheet.lines.len() as i32;
     let scroll = sheet.scroll.min((height - page.h).max(0));
-    ui.reading_scroll = scroll;
+    ui.scroll.reading = scroll;
     ui.c.within(page, |c| {
         let first = (scroll / LINE).max(0);
         let rows = page.h / LINE + 2;
@@ -77,16 +112,30 @@ pub fn draw(ui: &mut Ui, app: &App, sheet: &Reading, scene: Rect) {
                 Tone::Code => ink.dim,
                 Tone::Plain => ink.text,
             };
-            c.text(0, y, text, color);
+            // An address in the text leads there like its button above.
+            let is_link = links_in(report, text).is_some();
+            c.text(0, y, text, if is_link { ink.accent } else { color });
         }
     });
+    for (n, (_, text)) in sheet.lines.iter().enumerate() {
+        let line = Rect::new(page.x, page.y + LINE * n as i32 - scroll, page.w, LINE);
+        if let Some(link) = links_in(report, text)
+            && line.y >= page.y
+            && line.bottom() <= page.bottom()
+        {
+            ui.hit(line, Command::Link(link));
+            if ui.hot(line) {
+                pointed = report.links.get(link);
+            }
+        }
+    }
     if let Some(link) = pointed {
         // Where the click really goes, in full.
         let target = match link {
             Link::Web { url, .. } => url.clone(),
             Link::File { path, .. } => path.display().to_string(),
         };
-        let line = Rect::new(r.x + 2, r.bottom() - 16, r.w - 4, 14);
+        let line = Rect::new(r.x + 2, r.bottom() - 40, r.w - 4, 14);
         ui.c.fill(line, ink.border);
         ui.c.text(
             line.x + 6,
@@ -102,4 +151,10 @@ pub fn draw(ui: &mut Ui, app: &App, sheet: &Reading, scene: Rect) {
         ui.c.fill(track, ink.border);
         ui.c.rect(track.x, y, 3, len, ink.shine);
     }
+}
+
+/// The link whose address stands in this line.
+fn links_in(report: &Report, text: &str) -> Option<usize> {
+    let here = |link: &Link| matches!(link, Link::Web { url, .. } if text.contains(url.as_str()));
+    report.links.iter().position(here)
 }

@@ -9,6 +9,8 @@ use guild_kit::Lang;
 
 use crate::report::Report;
 
+mod texts;
+
 /// The story repeats after this many seconds, with new agents.
 pub const LOOP: i64 = 200;
 const SECOND: Millis = 1000;
@@ -55,7 +57,7 @@ const CHATS: [Chat; 6] = [
         project: "moon-rover",
         ru: "Журнал поломок",
         en: "Breakdown log",
-        states: &[(0, Idle)],
+        states: &[(0, Busy), (16, Idle)],
     },
     Chat {
         project: "pocket-zoo",
@@ -330,38 +332,6 @@ fn play(run: &Run, id: AgentId, at: Millis, slow: i64, lang: Lang, out: &mut Vec
     );
 }
 
-const REPORT_RU: &str = "\
-## Корзина собрана заново
-Скидка теперь считается **один раз**, а не при каждом открытии страницы.
-
-- Сумма в корзине и в чеке совпадает.
-- Пустая корзина больше не роняет кассу.
-- Старые заказы не тронуты.
-
-Проверки: 42 прошли, упавших нет.
-Запрос на слияние: https://github.com/example/tea-shop/pull/27
-Как это выглядит: https://example.org/tea-shop/preview
-
-### Что осталось
-1. Спросить, нужна ли скидка на чай в подарок.
-2. Показать новую корзину на телефоне.";
-
-const REPORT_EN: &str = "\
-## The cart is rebuilt
-The discount is now counted **once**, not every time the page opens.
-
-- The sum in the cart and in the receipt is the same.
-- An empty cart no longer breaks the checkout.
-- Old orders are untouched.
-
-Checks: 42 passed, none failed.
-Pull request: https://github.com/example/tea-shop/pull/27
-How it looks: https://example.org/tea-shop/preview
-
-### What is left
-1. Ask whether gift tea gets the discount.
-2. Show the new cart on a phone.";
-
 /// What is known before the story begins at `start`: chats, levels and the runs of the
 /// day so far.
 pub fn past(start: Millis, lang: Lang) -> Vec<Event> {
@@ -392,6 +362,13 @@ pub fn past(start: Millis, lang: Lang) -> Vec<Event> {
         });
         let chat = chat_id(n);
         out.push(Event::new(first, EventKind::ChatAt { chat, place }));
+    }
+    // When the chats answered last, minutes before the start.
+    for (n, minutes) in [(1, 65), (3, 12), (4, 48), (5, 130)] {
+        let (chat, end) = (chat_id(n), start - minutes * 60 * SECOND);
+        for (at, state) in [(end - 90 * SECOND, Busy), (end, Idle)] {
+            out.push(Event::new(at, EventKind::ChatState { chat, state }));
+        }
     }
     for (n, (minutes, which, slow)) in EARLIER.iter().enumerate() {
         let id = AgentId::of(&format!("demo-past-{n}"));
@@ -485,15 +462,26 @@ impl Demo {
         out
     }
 
-    /// A made-up last message.
+    /// A made-up last message: every task and every chat has its own.
     pub fn said(&self, who: Who) -> Report {
-        let text = match (self.lang, who) {
-            (Lang::Ru, Who::Agent(_)) => REPORT_RU,
-            (Lang::En, Who::Agent(_)) => REPORT_EN,
-            (Lang::Ru, Who::Chat(_)) => {
-                "Можно ли удалить старые маршруты? Их 14, все есть в архиве."
+        let (ru, en) = match who {
+            Who::Agent(id) => {
+                let task = self.told.iter().find_map(|e| match &e.kind {
+                    EventKind::Started { agent, intro } if *agent == id => Some(&intro.task),
+                    _ => None,
+                });
+                let same = |run: &&Run| task.is_some_and(|t| **t == *run.ru || **t == *run.en);
+                let run = STORY.iter().find(same);
+                run.map_or(("", ""), |run| texts::of_task(run.en))
             }
-            (Lang::En, Who::Chat(_)) => "May I delete the old routes? There are 14, all archived.",
+            Who::Chat(id) => {
+                let n = (0..CHATS.len()).find(|n| chat_id(*n) == id);
+                n.map_or(("", ""), texts::of_chat)
+            }
+        };
+        let text = match self.lang {
+            Lang::Ru => ru,
+            Lang::En => en,
         };
         Report::new(text, "")
     }
@@ -561,6 +549,21 @@ mod tests {
                 ),
                 "{role:?}"
             );
+        }
+    }
+
+    #[test]
+    fn everybody_says_something_of_their_own() {
+        for lang in [Lang::Ru, Lang::En] {
+            let mut demo = Demo::new(1_000_000_000, lang);
+            demo.poll(1_000_000_000 + LOOP * SECOND);
+            let agents = (0..STORY.len()).map(|n| Who::Agent(AgentId::of(&format!("demo-0-{n}"))));
+            let chats = (0..CHATS.len()).map(|n| Who::Chat(chat_id(n)));
+            let mut texts: Vec<String> = agents.chain(chats).map(|w| demo.said(w).text).collect();
+            assert!(texts.iter().all(|t| !t.is_empty()), "{texts:?}");
+            texts.sort();
+            texts.dedup();
+            assert_eq!(texts.len(), STORY.len() + CHATS.len());
         }
     }
 

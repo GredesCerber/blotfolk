@@ -113,6 +113,7 @@ impl Walk {
         };
         let past = walk.dressed(walk.demo.past());
         walk.app.begin(&past);
+        walk.app.is_new_here = true;
         walk.run(20.0);
         Ok(walk)
     }
@@ -184,8 +185,7 @@ impl Walk {
                     self.input(Input::Text(rest.replace("\\n", "\n")));
                 } else {
                     for letter in rest.chars() {
-                        let name = letter.to_uppercase().to_string();
-                        if let Some(key) = key(&name) {
+                        if let Some(key) = key(&letter.to_string()) {
                             self.input(Input::Key(key));
                         }
                     }
@@ -279,6 +279,12 @@ impl Walk {
 }
 
 fn key(name: &str) -> Option<Key> {
+    let upper = name.to_uppercase();
+    let name = if name.chars().count() == 1 {
+        &upper
+    } else {
+        name
+    };
     // Letters are keys of the keyboard: the Russian ones lie on the same places.
     Some(match name {
         "Tab" => Key::World,

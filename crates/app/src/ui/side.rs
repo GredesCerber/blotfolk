@@ -1,7 +1,7 @@
 //! Left column: projects as floors or lands, with their chats.
 
 use guild_core::event::{ChatState, Millis};
-use guild_core::model::{Agent, Filter, ProjectRow};
+use guild_core::model::{Agent, Chat, Filter, ProjectRow};
 use guild_core::stage::ActorId;
 use guild_gfx::canvas::Rect;
 use guild_gfx::font;
@@ -10,22 +10,31 @@ use guild_kit::palette::banner_color;
 use super::history::mark;
 use super::{Command, Ui, chat_title};
 use crate::app::App;
-use crate::text::{labels, wrap};
+use crate::text::{hour, labels, lasted, wrap};
 
 const ROW: i32 = 15;
 const CHAT_ROW: i32 = 13;
 const NEWS_ROW: i32 = 12;
 const WAITING_ROW: i32 = 25;
-const MAX_WAITING: usize = 3;
 const MAX_NEWS: i32 = 40;
+/// Height of the block about the chats. It never changes: what lies below must not move
+/// under the mouse when somebody begins to wait.
+const TURNS: i32 = 19 + WAITING_ROW + 27;
 
 pub fn draw(ui: &mut Ui, app: &App, r: Rect) {
     ui.panel(r);
     ui.hit(r, Command::Nothing);
+    if app.replay.is_some() {
+        return replay(ui, app, r);
+    }
     let words = app.theme().words(app.lang);
-    let r = waiting(ui, app, r);
+    turns(ui, app, r);
+    let new = Rect::new(r.x + 5, r.bottom() - 20, r.w - 10, 16);
+    let text = format!("+ {}", words.new_task);
+    ui.button(new, &text, false, Command::NewTask);
+    let r = Rect::new(r.x, r.y + TURNS, r.w, r.h - TURNS - 19);
     ui.heading(r.x + 7, r.y + 4, words.projects);
-    let projects = app.guild.projects(app.since());
+    let projects = app.projects();
     let open = app.open_project();
     let working: u32 = projects.iter().map(|p| p.working).sum();
 
@@ -47,6 +56,8 @@ pub fn draw(ui: &mut Ui, app: &App, r: Rect) {
         labels(app.lang).reading
     } else if app.no_home {
         labels(app.lang).no_claude
+    } else if working == 0 && app.busy_chats() > 0 {
+        labels(app.lang).chats_alone
     } else if working == 0 {
         words.quiet
     } else {
@@ -62,7 +73,7 @@ pub fn draw(ui: &mut Ui, app: &App, r: Rect) {
         ..whole
     };
     let scroll = app.projects_scroll.min((height - list.h).max(0));
-    ui.projects_scroll = scroll;
+    ui.scroll.projects = scroll;
 
     let mut y = list.y - scroll;
     let all = Rect::new(list.x, y, list.w, ROW - 1);
@@ -118,51 +129,142 @@ pub fn draw(ui: &mut Ui, app: &App, r: Rect) {
     }
 }
 
-/// Chats that wait for their person, on top of everything: a click opens the chat.
-/// Returns the part of the column that is left.
-fn waiting(ui: &mut Ui, app: &App, r: Rect) -> Rect {
-    let chats = app.guild.waiting();
-    if chats.is_empty() || app.replay.is_some() {
-        return r;
-    }
+/// Whose turn it is: the chat that waits for its person and the one that answered last.
+/// The board has all of them.
+fn turns(ui: &mut Ui, app: &App, r: Rect) {
     let label = labels(app.lang);
     let ink = ui.ink;
-    let shown = chats.len().min(MAX_WAITING);
-    let h = 19 + WAITING_ROW * shown as i32;
-    ui.c.rect(r.x + 3, r.y + 3, r.w - 6, h - 2, ink.raised);
-    ui.c.rect(r.x + 3, r.y + 3, 2, h - 2, ink.warn);
-    let title = format!("{}: {}", label.waits, chats.len());
-    ui.c.text(r.x + 9, r.y + 5, &title, ink.warn);
-    if shown < chats.len() {
-        // The board has room for all of them.
+    let waiting = app.guild.waiting();
+    let calls = !waiting.is_empty();
+    let area = Rect::new(r.x + 3, r.y + 3, r.w - 6, TURNS - 4);
+    ui.c.fill(area, ink.raised);
+    let edge = if calls { ink.warn } else { ink.shine };
+    ui.c.rect(area.x, area.y, 2, area.h, edge);
+
+    let title = format!("{}: {}", label.waits, waiting.len());
+    let tone = if calls { ink.warn } else { ink.dim };
+    ui.c.text(r.x + 9, r.y + 5, &title, tone);
+    if waiting.len() > 1 {
         let more = Rect::new(r.right() - 34, r.y + 4, 28, 13);
-        let text = format!("+{}", chats.len() - shown);
+        let text = format!("+{}", waiting.len() - 1);
         ui.button(more, &text, false, Command::Board);
     }
-    for (i, chat) in chats.iter().take(shown).enumerate() {
-        let row = Rect::new(
-            r.x + 5,
-            r.y + 18 + WAITING_ROW * i as i32,
-            r.w - 8,
-            WAITING_ROW - 1,
-        );
-        if ui.hot(row) {
-            ui.c.soft_rect(row, ink.active);
+    let row = Rect::new(r.x + 5, r.y + 18, r.w - 8, WAITING_ROW - 1);
+    match app.first_waiting() {
+        None => {
+            ui.c.text(row.x + 4, row.y + 1, label.nobody_waits, ink.dim);
         }
-        let banner = banner_color(app.guild.banner(&chat.project));
-        ui.c.rect(row.x + 3, row.y + 3, 2, row.h - 6, banner);
-        let title = font::fit(&chat_title(chat, app.lang), row.w - 22);
-        ui.c.text(row.x + 9, row.y + 1, &title, ink.text);
-        ui.c.text_right(row.right() - 3, row.y + 1, "→", ink.warn);
-        let why = if chat.at.needs_permission {
-            label.wants_permission
-        } else {
-            label.wants_answer
-        };
-        ui.c.text(row.x + 9, row.y + 12, why, ink.dim);
-        ui.hit(row, Command::OpenChat(chat.id));
+        Some(chat) => {
+            line_of(ui, app, chat, row);
+            ui.c.text_right(row.right() - 3, row.y + 1, "→", ink.warn);
+            let why = if chat.at.needs_permission {
+                label.wants_permission
+            } else {
+                label.wants_answer
+            };
+            ui.c.text(row.x + 9, row.y + 12, why, ink.dim);
+        }
     }
-    Rect::new(r.x, r.y + h + 1, r.w, r.h - h - 1)
+
+    let answered = app.guild.answered(app.since());
+    let y = row.bottom() + 2;
+    let head = Rect::new(r.x + 5, y, r.w - 8, 12);
+    if ui.hot(head) {
+        ui.c.soft_rect(head, ink.active);
+    }
+    let title = format!("{}: {}", label.answered, answered.len());
+    let end = ui.c.text(r.x + 9, y, &title, ink.good);
+    ui.hit(head, Command::Board);
+    let fresh = answered.iter().filter(|c| app.is_news(c.id)).count();
+    if fresh > 0 {
+        let text = format!("+{fresh}");
+        let w = font::width(&text) + 6;
+        let badge = Rect::new(end + 5, y + 1, w, 10);
+        ui.c.soft_rect(badge, ink.good);
+        ui.c.text(badge.x + 3, badge.y, &text, ink.border);
+    }
+    let row = Rect::new(r.x + 5, y + 12, r.w - 8, 13);
+    match answered.first() {
+        None => {
+            ui.c.text(row.x + 4, row.y + 1, label.nobody_answered, ink.dim);
+        }
+        Some(chat) => {
+            line_of(ui, app, chat, row);
+            let time = hour(chat.since, app.offset);
+            ui.c.text_right(row.right() - 3, row.y + 1, &time, ink.dim);
+        }
+    }
+}
+
+/// A row that opens a chat.
+fn line_of(ui: &mut Ui, app: &App, chat: &Chat, row: Rect) {
+    let label = labels(app.lang);
+    if ui.hot(row) {
+        ui.c.soft_rect(row, ui.ink.active);
+    }
+    let banner = banner_color(app.guild.banner(&chat.project));
+    ui.c.rect(row.x + 3, row.y + 3, 2, row.h - 5, banner);
+    // Room for the arrow or the time on the right.
+    let aside = if chat.state == ChatState::Asking {
+        22
+    } else {
+        46
+    };
+    let title = font::fit(&chat_title(chat, app.lang), row.w - aside);
+    ui.c.text(row.x + 9, row.y + 1, &title, ui.ink.text);
+    ui.hit(row, Command::OpenChat(chat.id));
+    ui.tip(row, || {
+        let time = hour(chat.since, app.offset);
+        let state = match chat.state {
+            ChatState::Asking => format!("{} {} {time}", label.wants_answer, label.since),
+            _ => format!("{} {time}", label.answered_at),
+        };
+        let place = format!("{}: {}", label.project, chat.project);
+        vec![
+            chat_title(chat, app.lang),
+            place,
+            state,
+            label.tip_answer.to_string(),
+        ]
+    });
+}
+
+/// Instead of the present: whose run is shown again.
+fn replay(ui: &mut Ui, app: &App, r: Rect) {
+    let label = labels(app.lang);
+    let words = app.theme().words(app.lang);
+    let ink = ui.ink;
+    let Some(replay) = &app.replay else { return };
+    let mut y = r.y + 6;
+    ui.c.text(r.x + 7, y, label.replay, ink.accent);
+    y += 16;
+    if let Some(a) = replay.guild.agents.get(&replay.agent) {
+        for line in wrap(&a.intro.task, r.w - 14, 3) {
+            ui.c.text(r.x + 7, y, &line, ink.text);
+            y += 11;
+        }
+        y += 4;
+        let project = replay.guild.project_of(a.intro.chat);
+        let took = lasted(replay.to - replay.from, app.lang);
+        let began = hour(replay.from, app.offset);
+        let facts = [
+            words.role(a.intro.role).to_string(),
+            project.to_string(),
+            format!("{began}, {took}"),
+        ];
+        for fact in facts {
+            ui.c.text(r.x + 7, y, &font::fit(&fact, r.w - 14), ink.dim);
+            y += 11;
+        }
+        y += 6;
+    }
+    let back = Rect::new(r.x + 5, y, r.w - 10, 17);
+    ui.button(back, label.back_to_now, true, Command::StopReplay);
+    y += 24;
+    for line in wrap(label.replay_note, r.w - 14, 4) {
+        ui.c.text(r.x + 7, y, &line, ink.dim);
+        y += 11;
+    }
 }
 
 /// The last arrivals and ends, newest first.
@@ -196,6 +298,16 @@ fn news(ui: &mut Ui, app: &App, r: Rect) {
         ui.c.text(row.x + 9, row.y, &task, tone);
         ui.c.text_right(row.right() - 4, row.y, sign, color);
         ui.hit(row, Command::Select(ActorId::Worker(a.id)));
+        ui.tip(row, || {
+            let words = app.theme().words(app.lang);
+            let label = labels(app.lang);
+            let state = match a.outcome() {
+                None => label.is_working,
+                Some(o) => words.outcome(o),
+            };
+            let role = words.role(a.intro.role);
+            vec![a.intro.task.to_string(), format!("{role}: {state}")]
+        });
     }
 }
 
@@ -253,27 +365,15 @@ fn row(
     } else {
         None
     };
-    let hits = std::mem::take(&mut ui.hits);
     let (ink, mouse) = (ui.ink, ui.mouse);
     // Drawing happens in the coordinates of the visible part.
-    let hits = ui.c.within(seen, |c| {
-        let mut inner = Ui {
-            c,
-            ink,
-            mouse,
-            hits,
-            projects_scroll: 0,
-            history_scroll: 0,
-            reading_scroll: 0,
-            board_scroll: 0,
-        };
+    ui.c.within(seen, |c| {
+        let mut inner = Ui::new(c, ink, mouse);
         let local = Rect::new(area.x - seen.x, area.y - seen.y, area.w, area.h);
         if let Some(face) = face {
             inner.c.soft_rect(local, face);
         }
         draw(&mut inner, local);
-        inner.hits
     });
-    ui.hits = hits;
     ui.hit(seen, Command::Filter(filter));
 }

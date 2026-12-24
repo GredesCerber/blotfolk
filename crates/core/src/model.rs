@@ -12,6 +12,9 @@ use crate::event::{
 /// How many recent actions the card can show.
 pub const LOG_LEN: usize = 60;
 
+/// So many runs show what is usual.
+const ENOUGH: usize = 3;
+
 /// One finished run is worth this much experience.
 const RUN_XP: u32 = 10;
 
@@ -25,6 +28,8 @@ pub struct Chat {
     pub seen: Millis,
     /// When it got into its present state.
     pub since: Millis,
+    /// Its state was told, not only guessed.
+    pub is_known: bool,
     pub at: Whereabouts,
 }
 
@@ -192,6 +197,7 @@ impl Guild {
                     c.since = at;
                 }
                 c.state = *state;
+                c.is_known = true;
                 c.seen = c.seen.max(at);
                 if *state != ChatState::Busy {
                     c.action = Action::Waiting;
@@ -283,6 +289,7 @@ impl Guild {
             action: Action::Waiting,
             seen: at,
             since: at,
+            is_known: false,
             at: Whereabouts::default(),
         })
     }
@@ -388,7 +395,8 @@ impl Guild {
         out
     }
 
-    /// Middle values of time and tokens of finished runs of an agent type.
+    /// Middle values of time and tokens of finished runs of an agent type. `None` when
+    /// there are too few to say what is usual.
     pub fn usual(&self, kind: &str) -> Option<(Millis, u64)> {
         let runs = self.agents.values().filter(|a| {
             a.intro.type_name.as_ref() == kind && a.outcome().is_some_and(Outcome::is_good)
@@ -396,6 +404,9 @@ impl Guild {
         let (mut times, mut tokens): (Vec<_>, Vec<_>) = runs
             .map(|a| (a.duration(self.now), a.tokens.headline()))
             .unzip();
+        if times.len() < ENOUGH {
+            return None;
+        }
         times.sort_unstable();
         tokens.sort_unstable();
         Some((*times.get(times.len() / 2)?, *tokens.get(tokens.len() / 2)?))
@@ -409,6 +420,14 @@ impl Guild {
             .filter(|c| c.state == ChatState::Asking)
             .collect();
         out.sort_by_key(|c| (c.since, c.id));
+        out
+    }
+
+    /// Chats that finished their turn at or after `since`, the latest first.
+    pub fn answered(&self, since: Millis) -> Vec<&Chat> {
+        let idle = |c: &&Chat| c.is_known && c.state == ChatState::Idle && c.since >= since;
+        let mut out: Vec<&Chat> = self.chats.values().filter(idle).collect();
+        out.sort_by_key(|c| (-c.since, c.id));
         out
     }
 
@@ -662,6 +681,20 @@ mod tests {
         assert_eq!(g.skill(Role::Scout).runs, 0, "at work again");
         g.apply(&end(1000));
         assert_eq!(g.skill(Role::Scout).runs, 1);
+    }
+
+    #[test]
+    fn only_a_chat_that_was_heard_of_has_answered() {
+        let mut g = feed(two_chats());
+        assert!(g.answered(0).is_empty(), "nothing is known about them");
+        for (chat, at) in [(C1, 500), (C2, 700)] {
+            for (at, state) in [(at - 100, ChatState::Busy), (at, ChatState::Idle)] {
+                g.apply(&Event::new(at, EventKind::ChatState { chat, state }));
+            }
+        }
+        let ids = |since| -> Vec<ChatId> { g.answered(since).iter().map(|c| c.id).collect() };
+        assert_eq!(ids(0), [C2, C1]);
+        assert_eq!(ids(600), [C2]);
     }
 
     #[test]

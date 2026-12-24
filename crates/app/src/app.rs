@@ -1,15 +1,16 @@
 //! State of the application, its input, and one `render`. No window, no threads.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use guild_claude::Who;
-use guild_core::event::{AgentId, ChatId, Door, Event, EventKind, Millis};
+use guild_core::event::{AgentId, ChatId, ChatState, Door, Event, EventKind, Millis};
 use guild_core::layout;
-use guild_core::model::{Filter, Guild};
+use guild_core::model::{Agent, Chat, Filter, Guild, ProjectRow};
 use guild_core::stage::{ActorId, Stage};
 use guild_gfx::Canvas;
 use guild_gfx::canvas::{Rect, alpha, rgb};
-use guild_kit::scene::{Marks, Painter, actor_at, raised_hand_at};
+use guild_kit::scene::{Marks, Painter, actor_at, sign_at};
 use guild_kit::{Lang, World};
 
 use crate::args::Panel;
@@ -36,6 +37,17 @@ const TIDY: Millis = HOUR / 4;
 pub enum Mode {
     Live,
     Demo,
+}
+
+/// Which runs the history shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Only {
+    #[default]
+    All,
+    Working,
+    Done,
+    /// Everything that did not end well.
+    Failed,
 }
 
 /// How often the picture has to change.
@@ -99,6 +111,9 @@ pub enum Request {
     Open(Target),
 }
 
+/// Names and folders of projects, and agent types with the number of their runs.
+type TaskLists = (Vec<(Arc<str>, Arc<str>)>, Vec<Arc<str>>);
+
 /// The task that is being written. It stays while the app runs, also when the form is closed.
 #[derive(Default)]
 pub struct TaskForm {
@@ -139,7 +154,10 @@ pub struct Replay {
 const WIPE: f32 = 0.7;
 
 /// How long a short message stays.
-const NOTICE: f32 = 4.0;
+const NOTICE: f32 = 5.0;
+
+/// The list of projects keeps its order while the mouse moves over it, and for so long after.
+const HELD: Millis = 5_000;
 
 const REPLAY_TAIL: f32 = 16.0;
 pub const SPEEDS: [f32; 7] = [1.0, 2.0, 5.0, 10.0, 20.0, 60.0, 180.0];
@@ -203,6 +221,11 @@ impl Replay {
         self.clock >= self.to as f64 && self.tail >= REPLAY_TAIL
     }
 
+    /// The run has ended; people still walk home.
+    pub fn is_at_end(&self) -> bool {
+        self.clock >= self.to as f64
+    }
+
     fn update(&mut self, dt: f32) {
         // After sleep or a hidden window it goes on from where it was.
         let dt = dt.min(0.25);
@@ -243,6 +266,22 @@ pub struct App {
     pub history_scroll: i32,
     pub projects_scroll: i32,
     pub board_scroll: i32,
+    /// Which runs the history shows.
+    pub only: Only,
+    /// Where a card or a form was opened from: Esc leads back there.
+    back: Panel,
+    /// Nothing was clicked yet: a line says what this is.
+    pub is_new_here: bool,
+    /// Chats that answered while the app was open and were not opened from here.
+    news: BTreeSet<ChatId>,
+    /// When the app was started.
+    started: Millis,
+    /// Names of the projects in the order of the list.
+    order: Vec<Arc<str>>,
+    /// When the mouse moved last.
+    moved: Millis,
+    /// Projects and agent types of the form, as they were when it was opened.
+    pub task_lists: TaskLists,
     pub now: Millis,
     /// Local time zone.
     pub offset: Millis,
@@ -295,6 +334,14 @@ impl App {
             history_scroll: 0,
             projects_scroll: 0,
             board_scroll: 0,
+            only: Only::All,
+            back: Panel::None,
+            is_new_here: false,
+            news: BTreeSet::new(),
+            started: now,
+            order: Vec::new(),
+            moved: 0,
+            task_lists: TaskLists::default(),
             now,
             offset,
             backlog: 0,
@@ -365,6 +412,7 @@ impl App {
             self.guild.forget(now - memory);
         }
         for e in events {
+            self.watch_answers(e);
             self.guild.apply(e);
         }
         if let Some(replay) = &mut self.replay {
@@ -388,6 +436,68 @@ impl App {
         }
     }
 
+    /// Remembers who finished while the app was open. Called before the event is applied.
+    fn watch_answers(&mut self, event: &Event) {
+        let EventKind::ChatState { chat, state } = &event.kind else {
+            return;
+        };
+        let was_busy = |c: &Chat| matches!(c.state, ChatState::Busy | ChatState::Asking);
+        if *state != ChatState::Idle {
+            self.news.remove(chat);
+        } else if event.at >= self.started && self.guild.chats.get(chat).is_some_and(was_busy) {
+            self.news.insert(*chat);
+        }
+    }
+
+    /// The chat answered while the app was open, and nobody has looked yet.
+    pub fn is_news(&self, chat: ChatId) -> bool {
+        self.news.contains(&chat)
+    }
+
+    /// The chat that waits longest; one that can be opened from here comes first.
+    pub fn first_waiting(&self) -> Option<&Chat> {
+        let shut = |c: &&Chat| matches!(c.at.door, Door::Terminal | Door::Closed);
+        let waiting = self.guild.waiting();
+        waiting.into_iter().min_by_key(|c| (shut(c), c.since))
+    }
+
+    /// Main chats at work.
+    pub fn busy_chats(&self) -> usize {
+        let chats = self.guild.chats.values();
+        chats.filter(|c| c.state == ChatState::Busy).count()
+    }
+
+    /// Whoever repairs the failed check that let the monster out.
+    pub fn fighter(&self) -> Option<&Agent> {
+        let (guild, stage) = self.view();
+        let mut troubled = guild
+            .agents
+            .values()
+            .filter(|a| a.in_trouble && a.is_working());
+        troubled.find(|a| stage.actor(ActorId::Worker(a.id)).is_some())
+    }
+
+    /// Projects of the list on the left, in an order that does not change under the mouse.
+    pub fn projects(&self) -> Vec<ProjectRow> {
+        let mut rows = self.guild.projects(self.since());
+        let place = |name: &Arc<str>| self.order.iter().position(|n| n == name);
+        rows.sort_by_key(|p| place(&p.name).unwrap_or(usize::MAX));
+        rows
+    }
+
+    fn settle_projects(&mut self) {
+        let over = self.mouse.is_some_and(|(x, _)| x < ui::SIDE_WIDTH);
+        if self.order.is_empty() || !over || self.now - self.moved > HELD {
+            let mut rows = self.guild.projects(self.since());
+            // Those with something going on first, by name: numbers change all the time.
+            rows.sort_by(|a, b| {
+                let idle = |p: &ProjectRow| p.working == 0 && !p.busy && !p.asking;
+                (idle(a), &a.name).cmp(&(idle(b), &b.name))
+            });
+            self.order = rows.into_iter().map(|p| p.name).collect();
+        }
+    }
+
     /// Starts a replay; without events tells that it cannot be shown.
     pub fn play(&mut self, agent: AgentId, events: Vec<Event>) {
         if self.loading != Some(agent) {
@@ -400,6 +510,7 @@ impl App {
         if self.replay.is_some() {
             self.selected = Some(ActorId::Worker(agent));
             self.panel = Panel::None;
+            self.back = Panel::None;
         }
     }
 
@@ -430,25 +541,27 @@ impl App {
 
     pub fn input(&mut self, input: Input) -> Option<Request> {
         match input {
-            Input::Move(x, y) => self.mouse = Some((x, y)),
+            Input::Move(x, y) => {
+                self.mouse = Some((x, y));
+                self.moved = self.now;
+            }
             Input::Leave => self.mouse = None,
             Input::Click(x, y) => {
                 self.mouse = Some((x, y));
+                self.is_new_here = false;
                 let hit = self.hits.iter().rev().find(|h| h.area.contains(x, y));
                 if let Some(command) = hit.map(|h| h.command.clone()) {
                     return self.command(command, x);
                 }
-                if self.scene.contains(x, y)
-                    && let Some(id) =
-                        raised_hand_at(self.view().1, x - self.scene.x, y - self.scene.y)
-                {
+                if let Some(id) = self.sign_under(x, y) {
                     return self.command(Command::OpenChat(id), x);
                 }
                 let picked = self.actor_under(x, y);
                 if picked.is_none() && self.is_wall_board(x, y) {
                     return self.command(Command::Board, x);
                 }
-                self.select(picked);
+                self.back = Panel::None;
+                self.select(picked.or_else(|| self.trouble_under(x, y)));
             }
             Input::Wheel(lines) => {
                 let step = (-lines * 26.0) as i32;
@@ -483,6 +596,7 @@ impl App {
             }
             Input::Edit(_) => {}
             Input::Key(key) => {
+                self.is_new_here = false;
                 let command = match key {
                     Key::World => Command::World(1 - self.world),
                     Key::Help => Command::Help,
@@ -521,12 +635,14 @@ impl App {
                 }
             }
             Command::Help => {
+                self.back = Panel::None;
                 self.panel = match self.panel {
                     Panel::Help => Panel::None,
                     _ => Panel::Help,
                 };
             }
             Command::Board => {
+                self.back = Panel::None;
                 self.panel = match self.panel {
                     Panel::Board => Panel::None,
                     _ => Panel::Board,
@@ -534,10 +650,16 @@ impl App {
             }
             Command::NewTask => {
                 self.reading = None;
+                self.back = match self.panel {
+                    Panel::Board => Panel::Board,
+                    _ => Panel::None,
+                };
                 self.panel = Panel::Task;
+                let kinds = self.guild.kinds().into_iter().map(|(name, _)| name);
+                self.task_lists = (self.guild.folders(), kinds.collect());
                 if self.task.project.is_none() {
                     // The project in view, else the one used last.
-                    let folders = self.guild.folders();
+                    let folders = &self.task_lists.0;
                     let open = self.open_project();
                     let mine = folders.iter().find(|(name, _)| Some(name) == open.as_ref());
                     let folder = mine.or(folders.first()).map(|(_, folder)| folder);
@@ -561,11 +683,24 @@ impl App {
             }
             Command::SendTask => return self.send_task(),
             Command::History => {
+                self.back = Panel::None;
+                self.only = Only::All;
                 self.panel = match self.panel {
                     Panel::History => Panel::None,
                     _ => Panel::History,
                 };
                 self.history_scroll = 0;
+            }
+            Command::Show(only) => {
+                self.back = Panel::None;
+                self.only = only;
+                self.reading = None;
+                self.panel = Panel::History;
+                self.history_scroll = 0;
+            }
+            Command::Team(chat) => {
+                self.set_filter(Filter::Chat(chat));
+                return self.command(Command::Show(Only::All), x);
             }
             Command::Filter(filter) => {
                 self.replay = None;
@@ -573,6 +708,7 @@ impl App {
             }
             Command::Select(id) => self.select(Some(id)),
             Command::OpenChat(id) => {
+                self.news.remove(&id);
                 let door = self.guild.chats.get(&id).map(|c| c.at.door.clone());
                 return self.leave(Target::Chat(door.unwrap_or_default()));
             }
@@ -597,6 +733,9 @@ impl App {
                 }
             }
             Command::Read(who) => {
+                if let Who::Chat(id) = who {
+                    self.news.remove(&id);
+                }
                 self.reading = Some(Reading {
                     who,
                     report: None,
@@ -625,7 +764,7 @@ impl App {
             Command::Close if self.reading.is_some() => self.reading = None,
             Command::Close => {
                 if self.panel != Panel::None {
-                    self.panel = Panel::None;
+                    self.panel = std::mem::take(&mut self.back);
                     self.selected = None;
                 } else if self.replay.is_some() {
                     self.replay = None;
@@ -636,6 +775,7 @@ impl App {
                 self.replay = None;
                 self.selected = None;
                 self.panel = Panel::None;
+                self.back = Panel::None;
             }
             Command::Replay(agent) => {
                 self.loading = Some(agent);
@@ -643,7 +783,7 @@ impl App {
             }
             Command::Pause => {
                 if let Some(r) = &mut self.replay {
-                    if r.is_over() {
+                    if r.is_at_end() {
                         r.jump(r.from);
                     } else {
                         r.paused = !r.paused;
@@ -684,6 +824,11 @@ impl App {
 
     fn send_task(&mut self) -> Option<Request> {
         if !self.is_task_ready() {
+            let label = labels(self.lang);
+            self.say(match self.task.project {
+                None => label.choose_project,
+                Some(_) => label.write_first,
+            });
             return None;
         }
         let folder = self.task.project.as_ref()?.to_string();
@@ -698,8 +843,14 @@ impl App {
     /// Something was opened outside. Only now a task that was handed over leaves the form.
     pub fn opened(&mut self, target: &Target) {
         if matches!(target, Target::NewChat { .. }) {
-            self.sent = Some(std::mem::take(&mut self.task));
+            // The next one is often for the same project.
+            let next = TaskForm {
+                project: self.task.project.clone(),
+                ..TaskForm::default()
+            };
+            self.sent = Some(std::mem::replace(&mut self.task, next));
             self.panel = Panel::None;
+            self.back = Panel::None;
         }
     }
 
@@ -721,11 +872,20 @@ impl App {
     fn leave(&mut self, target: Target) -> Option<Request> {
         let label = labels(self.lang);
         if self.mode == Mode::Demo {
-            self.say(label.only_demo);
+            self.say(match target {
+                Target::Chat(_) => label.demo_chat,
+                Target::NewChat { .. } => label.demo_task,
+                Target::Web(_) | Target::File(_) => label.demo_link,
+            });
             return None;
         }
-        if matches!(target, Target::Chat(Door::Terminal | Door::Closed)) {
-            self.say(label.in_terminal);
+        let closed = match target {
+            Target::Chat(Door::Terminal) => Some(label.in_terminal),
+            Target::Chat(Door::Closed) => Some(label.is_closed),
+            _ => None,
+        };
+        if let Some(why) = closed {
+            self.say(why);
             return None;
         }
         Some(Request::Open(target))
@@ -736,12 +896,10 @@ impl App {
         self.notice = Some((text.to_string(), NOTICE));
     }
 
-    /// The sheet with a made-up result, for pictures.
-    pub fn show_demo_result(&mut self, agent: AgentId) {
-        let demo = crate::demo::Demo::new(self.now, self.lang);
-        let who = Who::Agent(agent);
+    /// The sheet with somebody's last message at once, for pictures.
+    pub fn show_result(&mut self, who: Who, report: Report) {
         self.command(Command::Read(who), 0);
-        self.read(who, Some(demo.said(who)));
+        self.read(who, Some(report));
     }
 
     /// The answer to a request to read; ignored when the sheet was closed meanwhile.
@@ -766,6 +924,9 @@ impl App {
 
     pub fn select(&mut self, id: Option<ActorId>) {
         self.loading = None;
+        if matches!(self.panel, Panel::History | Panel::Board) {
+            self.back = self.panel.clone();
+        }
         if let (Some(replay), Some(id)) = (&self.replay, id)
             && !knows(&replay.guild, id)
         {
@@ -791,7 +952,28 @@ impl App {
         area.contains(&(x - self.scene.x, y - self.scene.y))
     }
 
-    fn actor_under(&self, x: i32, y: i32) -> Option<ActorId> {
+    /// Where the house is drawn.
+    pub fn scene(&self) -> Rect {
+        self.scene
+    }
+
+    /// The chat whose sign over the head is at this point: a raised hand or a letter.
+    fn sign_under(&self, x: i32, y: i32) -> Option<ChatId> {
+        let news = |id| self.replay.is_none() && self.is_news(id);
+        let at = (x - self.scene.x, y - self.scene.y);
+        let inside = self.scene.contains(x, y);
+        inside.then(|| sign_at(self.view().1, &news, at)).flatten()
+    }
+
+    /// Whoever fights the monster, when the mouse is on it.
+    fn trouble_under(&self, x: i32, y: i32) -> Option<ActorId> {
+        let place = layout::place_at(x - self.scene.x, y - self.scene.y);
+        let here = self.scene.contains(x, y) && place == Some(layout::Place::Fight);
+        let fighter = here.then(|| self.fighter()).flatten()?;
+        Some(ActorId::Worker(fighter.id))
+    }
+
+    pub fn actor_under(&self, x: i32, y: i32) -> Option<ActorId> {
         if !self.scene.contains(x, y) {
             return None;
         }
@@ -809,8 +991,10 @@ impl App {
         match self.hits.iter().rev().find(|h| h.area.contains(x, y)) {
             Some(hit) => hit.command != Command::Nothing,
             None => {
-                let hand = raised_hand_at(self.view().1, x - self.scene.x, y - self.scene.y);
-                hand.is_some() || self.actor_under(x, y).is_some() || self.is_wall_board(x, y)
+                self.sign_under(x, y).is_some()
+                    || self.actor_under(x, y).is_some()
+                    || self.trouble_under(x, y).is_some()
+                    || self.is_wall_board(x, y)
             }
         }
     }
@@ -864,10 +1048,16 @@ impl App {
                 None => self.actor_under(x, y),
             }
         });
+        let news = match self.replay {
+            Some(_) => Vec::new(),
+            None => self.news.iter().copied().collect(),
+        };
         let marks = Marks {
             hover,
             selected: self.selected,
+            news,
         };
+        self.settle_projects();
         let mut painter = self.painters[self.world]
             .take()
             .unwrap_or_else(|| Painter::new(theme));
@@ -878,11 +1068,11 @@ impl App {
         let drawn = ui::draw(c, self);
         self.hits = drawn.hits;
         // The panels know how far their lists go.
-        self.projects_scroll = drawn.projects_scroll;
-        self.history_scroll = drawn.history_scroll;
-        self.board_scroll = drawn.board_scroll;
+        self.projects_scroll = drawn.scroll.projects;
+        self.history_scroll = drawn.scroll.history;
+        self.board_scroll = drawn.scroll.board;
         if let Some(reading) = &mut self.reading {
-            reading.scroll = drawn.reading_scroll;
+            reading.scroll = drawn.scroll.reading;
         }
         self.size = (c.width(), c.height());
         if let Some((old, age)) = &self.wipe
