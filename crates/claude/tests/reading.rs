@@ -387,6 +387,23 @@ fn old_runs_are_counted_but_not_read() {
 }
 
 #[test]
+fn a_project_that_appears_while_the_folder_is_listed_is_not_missed() {
+    // Within one millisecond the time of the folder does not change.
+    for _ in 0..200 {
+        let home = Home::new();
+        let mut reader = home.reader();
+        reader.poll(T0, PLENTY);
+        let a = home.agent(CHAT, "a1");
+        a.scout(T0, json!({})).working(T0);
+        let mut events = Vec::new();
+        for i in 1..40 {
+            events.extend(reader.poll(T0 + i * SEC, PLENTY));
+        }
+        assert_eq!(story(&events, a.agent_id()).first().unwrap(), "start");
+    }
+}
+
+#[test]
 fn agents_that_appear_or_disappear_later() {
     let home = Home::new();
     home.session(1, CHAT, "idle", T0 - HOUR);

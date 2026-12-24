@@ -41,6 +41,19 @@ impl Stamp {
     }
 }
 
+/// A change this fresh can be followed by another one with the same time.
+const FRESH: Millis = 2_000;
+
+impl Stamp {
+    /// Something may change again without changing the time: it is not to be relied on
+    /// yet. By the clock of the computer, which is what files are stamped with.
+    pub fn is_fresh(&self) -> bool {
+        let now = std::time::SystemTime::now().duration_since(UNIX_EPOCH);
+        let now = now.map_or(0, |d| d.as_millis() as Millis);
+        (0..FRESH).contains(&(now - self.written))
+    }
+}
+
 /// Where reading stopped.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Cursor {

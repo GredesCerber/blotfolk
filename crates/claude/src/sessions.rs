@@ -107,7 +107,8 @@ impl Sessions {
             let stamp = Stamp::from(&meta);
             let name = entry.file_name();
             let (seen, before) = old.remove(&name).unwrap_or_default();
-            if seen == stamp && before.is_some() {
+            // "busy" and "idle" are equally long: a fresh file is read once more.
+            if seen == stamp && before.is_some() && !stamp.is_fresh() {
                 self.files.insert(name, (seen, before));
                 continue;
             }

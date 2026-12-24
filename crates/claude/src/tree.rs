@@ -48,12 +48,13 @@ impl Folder {
 
     /// The entries, if the folder changed since the last time or `force` is set.
     fn list(&mut self, force: bool) -> Option<Vec<DirEntry>> {
-        let changed = Stamp::of(&self.path)?.written;
-        if changed == self.changed && !force {
+        let stamp = Stamp::of(&self.path)?;
+        if stamp.written == self.changed && !force {
             return None;
         }
         let entries = std::fs::read_dir(&self.path).ok()?;
-        self.changed = changed;
+        // Something can still appear in the same millisecond: then it is listed again.
+        self.changed = if stamp.is_fresh() { 0 } else { stamp.written };
         Some(entries.flatten().collect())
     }
 }
