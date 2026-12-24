@@ -12,6 +12,7 @@ use serde::Deserialize;
 use crate::feed::Stamp;
 use crate::lenient::{Count, Loose, Text};
 use crate::names::clip;
+use crate::process::Probe;
 
 #[derive(Clone, Debug)]
 pub struct Session {
@@ -25,7 +26,8 @@ pub struct Session {
     pub since: Millis,
     /// When the file itself changed.
     pub written: Millis,
-    /// When the process started; it knows nothing about work from before.
+    /// When the process started; it knows nothing about work from before. The earliest one
+    /// when several share a chat.
     pub started: Option<Millis>,
 }
 
@@ -68,15 +70,17 @@ fn time(count: Count) -> Option<Millis> {
 pub struct Sessions {
     dir: PathBuf,
     files: BTreeMap<OsString, (Stamp, Option<Session>)>,
+    is_alive: Probe,
     /// False when there is no such folder: then nothing is known about processes.
     pub known: bool,
 }
 
 impl Sessions {
-    pub fn new(dir: PathBuf) -> Self {
+    pub fn new(dir: PathBuf, is_alive: Probe) -> Self {
         Self {
             dir,
             files: BTreeMap::new(),
+            is_alive,
             known: false,
         }
     }
@@ -116,16 +120,33 @@ impl Sessions {
         }
     }
 
-    /// Live chats; when two processes share one, the one that waits for its person wins,
-    /// then the later change.
+    /// Live chats. When two processes share one, the one that waits for its person wins,
+    /// then the one at work, then the later change.
     pub fn live(&self) -> BTreeMap<ChatId, Session> {
         let mut out: BTreeMap<ChatId, Session> = BTreeMap::new();
-        for session in self.files.values().filter_map(|(_, s)| s.as_ref()) {
-            let id = ChatId::of(&session.uuid);
-            let rank = |s: &Session| (s.state == ChatState::Asking, s.since);
-            if out.get(&id).is_none_or(|s| rank(s) <= rank(session)) {
-                out.insert(id, session.clone());
+        for (name, (_, session)) in &self.files {
+            let Some(session) = session else { continue };
+            let pid = name
+                .to_str()
+                .and_then(|n| n.split('.').next()?.parse().ok());
+            if pid.is_some_and(|pid| !(self.is_alive)(pid, session.started)) {
+                continue;
             }
+            let rank = |s: &Session| {
+                let state = match s.state {
+                    ChatState::Asking => 2,
+                    ChatState::Busy => 1,
+                    ChatState::Idle | ChatState::Closed => 0,
+                };
+                (state, s.since)
+            };
+            let first = out.entry(ChatId::of(&session.uuid));
+            let first = first.or_insert_with(|| session.clone());
+            let started = first.started.min(session.started);
+            if rank(first) <= rank(session) {
+                *first = session.clone();
+            }
+            first.started = started;
         }
         out
     }

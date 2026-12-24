@@ -246,6 +246,8 @@ pub struct Whereabouts {
     pub door: Door,
     /// The folder it works in.
     pub folder: Arc<str>,
+    /// The folder of its project: the same, or the repository of a worktree.
+    pub root: Arc<str>,
     /// Id of the conversation.
     pub session: Arc<str>,
     /// It waits for a permission, not for an answer.

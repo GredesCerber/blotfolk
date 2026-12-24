@@ -22,6 +22,8 @@ const CHECKS: &[&str] = &[
     "npm run --workspace web test:unit",
     "make all",
     "type-check/lint.sh",
+    "bash scripts/type-check.sh",
+    "git ls-files '*.py' | xargs -n 1 python -m py_compile",
     "bash scripts/unit-tests.sh",
     "RUST_LOG=debug cargo test",
     "cd oven && cargo test 2>&1 | tail -20",

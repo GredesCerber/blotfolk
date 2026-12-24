@@ -8,7 +8,7 @@ use guild_core::event::{Action, ChatId, ChatState, Event, EventKind, Millis, Whe
 use crate::activity::Activity;
 use crate::feed::{Feed, Source, Stamp};
 use crate::line::{self, Row};
-use crate::names::{Names, clip, project};
+use crate::names::{Names, clip, project, project_folder};
 use crate::sessions::Session;
 
 /// Main transcripts reach hundreds of megabytes; only the end is of interest.
@@ -218,6 +218,7 @@ impl Chat {
         let place = self.live.as_ref().map(|s| Whereabouts {
             door: s.door.clone(),
             folder: s.cwd.clone(),
+            root: project_folder(&s.cwd).into(),
             session: s.uuid.clone(),
             needs_permission: s.needs_permission,
         });

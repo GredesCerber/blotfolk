@@ -12,6 +12,7 @@ mod lenient;
 mod line;
 mod meta;
 mod names;
+mod process;
 mod reader;
 mod replay;
 mod run;
@@ -22,6 +23,7 @@ mod tree;
 
 use std::path::PathBuf;
 
+pub use process::Probe;
 pub use reader::Reader;
 pub use said::Who;
 

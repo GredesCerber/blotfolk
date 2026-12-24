@@ -1,5 +1,7 @@
 //! The form of a new task: where, for whom, what. It ends in Claude's own window.
 
+use std::sync::Arc;
+
 use guild_core::event::Role;
 use guild_gfx::canvas::Rect;
 use guild_gfx::font;
@@ -43,16 +45,14 @@ pub fn draw(ui: &mut Ui, app: &App, scene: Rect) {
     let mut y = r.y + 25;
     ui.heading(r.x + 10, y, label.where_);
     let folders = app.guild.folders();
-    let projects = folders.iter().take(MOST).map(|(name, _)| Chip {
-        text: name.to_string(),
+    let projects = folders.iter().take(MOST).map(|(name, folder)| Chip {
+        text: project_name(name, folder, &folders),
         color: banner_color(app.guild.banner(name)),
-        on: app.task.project.as_ref() == Some(name),
-        command: Command::Project(name.clone()),
+        on: app.task.project.as_ref() == Some(folder),
+        command: Command::Project(folder.clone()),
     });
     y = chips(ui, r, y + 12, projects.collect(), 2);
-    // Two projects can have the same name: the folder tells which one it is.
-    let chosen = |(name, _): &&(_, _)| app.task.project.as_ref() == Some(name);
-    let folder = folders.iter().find(chosen).map_or("", |(_, f)| f);
+    let folder = app.task.project.as_deref().unwrap_or_default();
     ui.c.text(r.x + 10, y, &font::fit(folder, r.w - 20), ink.dim);
     y += 14;
 
@@ -116,6 +116,18 @@ pub fn draw(ui: &mut Ui, app: &App, scene: Rect) {
         Command::Nothing
     };
     ui.button(send, label.send_task, ready, command);
+}
+
+/// The name of a project; one that is not the only one has its parent folder with it.
+fn project_name(name: &Arc<str>, folder: &str, all: &[(Arc<str>, Arc<str>)]) -> String {
+    if all.iter().filter(|(other, _)| other == name).count() < 2 {
+        return name.to_string();
+    }
+    let mut parts = folder.rsplit(['/', '\\']).skip(1);
+    match parts.next().filter(|p| !p.is_empty()) {
+        Some(parent) => format!("{parent}/{name}"),
+        None => name.to_string(),
+    }
 }
 
 fn field_is_empty(app: &App) -> bool {

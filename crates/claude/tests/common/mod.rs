@@ -2,9 +2,11 @@
 //! real transcript.
 #![allow(dead_code, reason = "every test file uses its own part")]
 
+use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
 
 use guild_claude::Reader;
@@ -42,6 +44,8 @@ pub fn set_time(path: &Path, at: Millis) {
 
 pub struct Home {
     dir: TempDir,
+    /// Processes that crashed: their session files stay.
+    dead: Arc<Mutex<BTreeSet<u32>>>,
 }
 
 impl Home {
@@ -49,7 +53,14 @@ impl Home {
         let dir = tempfile::tempdir().expect("a temp folder");
         fs::create_dir_all(dir.path().join("sessions")).expect("a folder");
         fs::create_dir_all(dir.path().join("projects")).expect("a folder");
-        Self { dir }
+        Self {
+            dir,
+            dead: Arc::default(),
+        }
+    }
+
+    pub fn crash(&self, pid: u32) {
+        self.dead.lock().expect("not poisoned").insert(pid);
     }
 
     pub fn path(&self) -> &Path {
@@ -61,7 +72,9 @@ impl Home {
     }
 
     pub fn reader_since(&self, since: Millis) -> Reader {
-        Reader::new(self.path().to_owned(), since)
+        let dead = self.dead.clone();
+        let is_alive = move |pid, _| !dead.lock().expect("not poisoned").contains(&pid);
+        Reader::with_probe(self.path().to_owned(), since, Box::new(is_alive))
     }
 
     /// A live process of a chat; again to change it.

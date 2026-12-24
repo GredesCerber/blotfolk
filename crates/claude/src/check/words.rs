@@ -137,6 +137,7 @@ pub fn runs_check(words: &[&str], depth: u8) -> Check {
         };
     }
     match name {
+        "xargs" => deeper(positional_tail(rest, "-n -P -I -L -s -a -E")),
         "timeout" | "gtimeout" => deeper(positional_tail(rest, "").get(1..).unwrap_or_default()),
         "npm" | "pnpm" | "yarn" | "bun" => package_script(name, rest, depth),
         "gradle" | "gradlew" => yes(positional(rest, "").iter().any(|t| is_gradle_check(t))),
@@ -334,5 +335,6 @@ fn is_check_file(path: &str, is_shell: bool) -> bool {
     // `unit-tests.sh` is a check, `deploy-check.sh` is a deployment.
     is(parts.first(), "check checks ci test tests lint")
         || is(parts.last(), "test tests lint")
+        || matches!(parts[..], ["type" | "types", "check"])
         || (is_shell && is(parts.first(), "build verify typecheck"))
 }

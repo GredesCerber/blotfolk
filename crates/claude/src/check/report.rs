@@ -43,10 +43,19 @@ const GOOD_COUNTS: [&str; 2] = [" passed", " passing"];
 const BAD_TOTALS: [&str; 4] = ["# fail ", "ℹ fail ", "Failed: ", "Failures: "];
 const GOOD_TOTALS: [&str; 2] = ["# pass ", "ℹ pass "];
 
+/// A line of a test that passed: its name can speak of errors.
+const GOOD_MARKS: [&str; 6] = ["✓", "✔", "√", "ok ", "PASS ", "- [x] "];
+
 /// Passed, failed, or nothing certain.
 pub fn verdict(text: &str) -> Option<bool> {
     let has = |words: &[&str]| words.iter().any(|w| text.contains(w));
-    let before = |words: &[&str]| words.iter().any(|w| counted_before(text, w));
+    let is_good_test = |line: &str| GOOD_MARKS.iter().any(|m| line.trim_start().starts_with(m));
+    let before = |words: &[&str]| {
+        let lines = || text.lines().filter(|line| !is_good_test(line));
+        words
+            .iter()
+            .any(|w| lines().any(|line| counted_before(line, w)))
+    };
     let after = |words: &[&str]| words.iter().any(|w| counted_after(text, w));
     if has(&FAILED)
         || before(&BAD_COUNTS)
@@ -162,6 +171,8 @@ mod tests {
             "All checks passed!",
             "✖ 3 problems (0 errors, 3 warnings)\n4 passed",
             "ok  \toven/bread\t0.1s",
+            "  ✓ shows 2 errors (5 ms)\n  √ keeps 3 failed loaves\nTests: 5 passed, 5 total",
+            "ok 1 - finds 2 errors\n# pass 7\n# fail 0",
             "Ran 3 tests in 0.1s\n\nOK",
         ];
         for text in passed {

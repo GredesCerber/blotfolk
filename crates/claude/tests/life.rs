@@ -239,6 +239,71 @@ fn a_question_may_stay_open_over_night() {
 }
 
 #[test]
+fn a_crashed_process_does_not_speak_for_its_chat() {
+    let home = Home::new();
+    process(&home, 1, CHAT, "waiting", T0, T0);
+    let a = home.agent(CHAT, "a1");
+    a.scout(T0, json!({}))
+        .prompt(T0)
+        .request(T0 + 10)
+        .shell(T0 + SEC, "m1", "cargo build");
+    let mut reader = home.reader();
+    let events = reader.poll(T0 + 2 * SEC, PLENTY);
+    assert_eq!(chat_story(&events, CHAT).pop().unwrap(), "Asking");
+    home.crash(1);
+    let events = watch(&mut reader, T0 + 3 * SEC, T0 + MIN);
+    assert_eq!(chat_story(&events, CHAT), ["Closed"]);
+    assert_eq!(story(&events, a.agent_id()), ["end Vanished"]);
+
+    // The chat is opened again in a new process; the old file still says "waiting".
+    process(&home, 2, CHAT, "busy", T0 + 2 * MIN, T0 + 2 * MIN);
+    let events = watch(&mut reader, T0 + 2 * MIN, T0 + 3 * MIN);
+    assert_eq!(chat_story(&events, CHAT), ["Busy"]);
+    process(&home, 2, CHAT, "idle", T0 + 2 * MIN, T0 + 3 * MIN);
+    let events = watch(&mut reader, T0 + 3 * MIN, T0 + 4 * MIN);
+    assert_eq!(chat_story(&events, CHAT), ["Idle"]);
+}
+
+#[test]
+fn a_second_process_of_a_chat_takes_nothing_away() {
+    let home = Home::new();
+    process(&home, 1, CHAT, "busy", T0, T0);
+    let a = home.agent(CHAT, "a1");
+    a.scout(T0, json!({}))
+        .prompt(T0)
+        .request(T0 + 10)
+        .shell(T0 + SEC, "m1", "cargo build");
+    let mut reader = home.reader();
+    reader.poll(T0 + 2 * SEC, PLENTY);
+    process(&home, 2, CHAT, "idle", T0 + MIN, T0 + MIN);
+    let events = watch(&mut reader, T0 + MIN + SEC, T0 + 5 * MIN);
+    assert!(events.is_empty(), "still at work: {events:?}");
+    // Two that wait or work: a question comes first.
+    process(&home, 2, CHAT, "waiting", T0 + MIN, T0 + 5 * MIN);
+    let events = watch(&mut reader, T0 + 5 * MIN + SEC, T0 + 6 * MIN);
+    assert_eq!(chat_story(&events, CHAT), ["Asking"]);
+}
+
+#[test]
+fn a_chat_written_anew_is_read_again() {
+    let home = Home::new();
+    home.session(1, CHAT, "busy", T0);
+    let chat = home.chat_file(CHAT);
+    chat.prompt(T0);
+    for n in 0..50 {
+        chat.shell(T0 + n, &format!("c{n}"), "ls")
+            .result(T0 + n, &format!("c{n}"));
+    }
+    let mut reader = home.reader();
+    reader.poll(T0 + SEC, PLENTY);
+    chat.delete();
+    chat.prompt(T0 + MIN)
+        .tool(T0 + MIN + SEC, "n1", "Read", json!({"file_path": SECRET}));
+    let events = watch(&mut reader, T0 + MIN + 2 * SEC, T0 + 2 * MIN);
+    assert_eq!(chat_story(&events, CHAT), ["did Reading"]);
+}
+
+#[test]
 fn a_session_file_may_be_missing_for_a_moment() {
     let home = Home::new();
     home.session(1, CHAT, "busy", T0);

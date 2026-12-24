@@ -47,6 +47,7 @@ pub struct Labels {
     pub restore: &'static str,
     pub delegate: &'static str,
     pub empty: &'static str,
+    pub too_long: &'static str,
     /// Heading of the chats that need the person.
     pub waits: &'static str,
     pub wants_permission: &'static str,
@@ -120,6 +121,7 @@ static RU: Labels = Labels {
     restore: "Вернуть прошлый текст",
     delegate: "Поручи это субагенту",
     empty: "пусто",
+    too_long: "Длиннее в ссылку не помещается: конец текста отрезан",
     waits: "Ждут вас",
     wants_permission: "просит разрешение",
     wants_answer: "ждёт ответа",
@@ -201,6 +203,7 @@ static EN: Labels = Labels {
     restore: "Take the last text back",
     delegate: "Give this to the subagent",
     empty: "empty",
+    too_long: "A link holds no more: the end of the text is cut off",
     waits: "Waiting for you",
     wants_permission: "asks for a permission",
     wants_answer: "waits for an answer",

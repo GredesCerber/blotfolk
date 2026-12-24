@@ -387,6 +387,7 @@ pub fn past(start: Millis, lang: Lang) -> Vec<Event> {
     for (n, chat) in CHATS.iter().enumerate() {
         let place = Box::new(Whereabouts {
             folder: format!("C:\\demo\\{}", chat.project).into(),
+            root: format!("C:\\demo\\{}", chat.project).into(),
             ..Whereabouts::default()
         });
         let chat = chat_id(n);

@@ -36,6 +36,8 @@ pub struct Report {
 }
 
 const MOST_LINKS: usize = 10;
+/// Addresses looked at in one text: a pull request is often the last of many.
+const MOST_URLS: usize = 200;
 const LONGEST_URL: usize = 2_048;
 const MOST_OF_HOST: usize = 30;
 /// Words looked up on the disk at most.
@@ -181,7 +183,7 @@ fn urls(text: &str) -> Vec<String> {
         if url.len() <= LONGEST_URL && host_of(url).is_some() && !out.iter().any(|u| u == url) {
             out.push(url.to_string());
         }
-        if out.len() == MOST_LINKS {
+        if out.len() == MOST_URLS {
             break;
         }
         rest = &rest[len.max("https://".len())..];
@@ -277,10 +279,12 @@ fn existing(word: &str, folder: &str) -> Option<PathBuf> {
     (crate::open::is_on_local_disk(&full) && is_plainly_there(&full)).then_some(full)
 }
 
-/// It exists, and no part of the way is a link that could lead to another computer.
+/// It exists, and no part of the way is a link that could lead to another computer. The
+/// way is walked from the disk on: to look at a file behind a link is to follow the link.
 fn is_plainly_there(path: &Path) -> bool {
-    path.ancestors()
-        .filter(|p| p.parent().is_some())
+    let mut way: Vec<&Path> = path.ancestors().filter(|p| p.parent().is_some()).collect();
+    way.reverse();
+    way.into_iter()
         .all(|p| std::fs::symlink_metadata(p).is_ok_and(|m| !m.file_type().is_symlink()))
 }
 
@@ -350,6 +354,38 @@ mod tests {
         );
         assert!(report.links.is_empty());
         assert!(began.elapsed().as_secs() < 3);
+    }
+
+    #[test]
+    fn a_pull_request_is_found_behind_many_links() {
+        let mut text: String = (0..30)
+            .map(|n| format!("https://docs.example.org/{n} "))
+            .collect();
+        text.push_str("https://github.com/ann/bakery/pull/12");
+        let report = Report::new(&text, "");
+        assert_eq!(report.links.len(), MOST_LINKS);
+        assert_eq!(report.links[0].label(), "PR ann/bakery#12");
+    }
+
+    #[test]
+    fn nothing_behind_a_link_is_touched() -> std::io::Result<()> {
+        let dir = std::env::temp_dir().join(format!("guild-links-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("real"))?;
+        std::fs::write(dir.join("real/a.md"), "x")?;
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(dir.join("real"), dir.join("docs"))?;
+        #[cfg(windows)]
+        std::process::Command::new("cmd.exe")
+            .args(["/c", "mklink", "/J", "docs", "real"])
+            .current_dir(&dir)
+            .stdout(std::process::Stdio::null())
+            .status()?;
+        assert!(dir.join("docs/a.md").exists(), "the link works");
+        let report = Report::new("real/a.md docs/a.md docs", &dir.to_string_lossy());
+        let labels: Vec<&str> = report.links.iter().map(Link::label).collect();
+        std::fs::remove_dir_all(&dir)?;
+        assert_eq!(labels, ["a.md"]);
+        Ok(())
     }
 
     #[test]

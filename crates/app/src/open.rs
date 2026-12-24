@@ -78,11 +78,26 @@ fn attach(id: &str) -> Result<(), String> {
     if !is_session_id(id) {
         return Err("bad session id".to_string());
     }
-    // Through the command processor: Claude Code is an exe or, from npm, a script.
-    let mut command = std::process::Command::new("cmd.exe");
-    command.args(["/c", "claude", "attach", id]);
+    let folders = std::env::var_os("PATH").unwrap_or_default();
+    let claude = find_claude(std::env::split_paths(&folders)).ok_or("claude is not found")?;
+    let mut command = std::process::Command::new(claude);
+    command.args(["attach", id]);
     new_console(&mut command);
     command.spawn().map(drop).map_err(|e| e.to_string())
+}
+
+/// Claude Code in the folders for programs: an exe or, from npm, a script. The command
+/// processor would look into the current folder first, whatever lies there.
+fn find_claude(mut folders: impl Iterator<Item = PathBuf>) -> Option<PathBuf> {
+    let names: &[&str] = if cfg!(windows) {
+        &["claude.exe", "claude.cmd"]
+    } else {
+        &["claude"]
+    };
+    folders.find_map(|folder| {
+        let mut files = names.iter().map(|name| folder.join(name));
+        files.find(|file| folder.is_absolute() && file.is_file())
+    })
 }
 
 #[cfg(windows)]
@@ -193,6 +208,24 @@ mod tests {
         assert!(is_session_id("d699fe1c"));
         assert!(!is_session_id("--help"));
         assert!(!is_session_id("a & b"));
+    }
+
+    #[test]
+    fn claude_is_taken_only_from_the_folders_for_programs() -> std::io::Result<()> {
+        let dir = std::env::temp_dir().join(format!("guild-path-{}", std::process::id()));
+        let name = if cfg!(windows) {
+            "claude.cmd"
+        } else {
+            "claude"
+        };
+        std::fs::create_dir_all(dir.join("bin"))?;
+        std::fs::write(dir.join("bin").join(name), "")?;
+        let folders = [PathBuf::from("."), dir.join("none"), dir.join("bin")];
+        let found = find_claude(folders.into_iter());
+        std::fs::remove_dir_all(&dir)?;
+        assert_eq!(found, Some(dir.join("bin").join(name)));
+        assert_eq!(find_claude([PathBuf::from("")].into_iter()), None);
+        Ok(())
     }
 
     #[test]

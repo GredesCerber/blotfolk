@@ -103,6 +103,7 @@ pub enum Request {
 #[derive(Default)]
 pub struct TaskForm {
     pub field: TextField,
+    /// Folder of the project.
     pub project: Option<Arc<str>>,
     /// Agent type; `None` leaves the choice to the chat.
     pub kind: Option<Arc<str>>,
@@ -466,8 +467,8 @@ impl App {
                 }
             }
             Input::Text(text) => {
-                if self.is_typing() {
-                    self.task.field.insert(&text);
+                if self.is_typing() && !self.task.field.insert(&text) {
+                    self.say(labels(self.lang).too_long);
                 }
             }
             Input::Edit(edit) if self.is_typing() => {
@@ -536,11 +537,14 @@ impl App {
                 self.panel = Panel::Task;
                 if self.task.project.is_none() {
                     // The project in view, else the one used last.
-                    let first = self.guild.folders().first().map(|(name, _)| name.clone());
-                    self.task.project = self.open_project().or(first);
+                    let folders = self.guild.folders();
+                    let open = self.open_project();
+                    let mine = folders.iter().find(|(name, _)| Some(name) == open.as_ref());
+                    let folder = mine.or(folders.first()).map(|(_, folder)| folder);
+                    self.task.project = folder.cloned();
                 }
             }
-            Command::Project(name) => self.task.project = Some(name),
+            Command::Project(folder) => self.task.project = Some(folder),
             Command::Kind(kind) => self.task.kind = kind,
             Command::Field(area) => {
                 let y = self.mouse.map_or(0, |(_, y)| y);
@@ -682,10 +686,7 @@ impl App {
         if !self.is_task_ready() {
             return None;
         }
-        let project = self.task.project.clone()?;
-        let folders = self.guild.folders();
-        let folder = folders.iter().find(|(name, _)| *name == project);
-        let folder = folder.map(|(_, f)| f.to_string()).unwrap_or_default();
+        let folder = self.task.project.as_ref()?.to_string();
         let words = self.task.field.text().trim();
         let text = match &self.task.kind {
             Some(kind) => format!("{} `{kind}`:\n\n{words}", labels(self.lang).delegate),

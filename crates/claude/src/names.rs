@@ -74,6 +74,14 @@ pub fn project(cwd: &str) -> &str {
     repository.or(parts.last()).copied().unwrap_or("")
 }
 
+/// The folder of that project: the working folder itself, or the repository of a worktree.
+pub fn project_folder(cwd: &str) -> &str {
+    let name = project(cwd);
+    // The name is a part of the text it came from.
+    let end = (name.as_ptr() as usize + name.len()).checked_sub(cwd.as_ptr() as usize);
+    end.and_then(|end| cwd.get(..end)).unwrap_or(cwd)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -92,6 +100,22 @@ mod tests {
         ];
         for (cwd, name) in cases {
             assert_eq!(project(cwd), name, "{cwd}");
+        }
+    }
+
+    #[test]
+    fn folders_of_projects() {
+        let cases = [
+            (r"C:\code\bakery", r"C:\code\bakery"),
+            ("/home/someone/code/bakery/", "/home/someone/code/bakery"),
+            (
+                r"C:\code\bakery\.claude\worktrees\brave-owl",
+                r"C:\code\bakery",
+            ),
+            ("", ""),
+        ];
+        for (cwd, folder) in cases {
+            assert_eq!(project_folder(cwd), folder, "{cwd}");
         }
     }
 

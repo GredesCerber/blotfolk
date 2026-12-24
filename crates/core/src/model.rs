@@ -157,7 +157,7 @@ pub struct Guild {
     pub agents: BTreeMap<AgentId, Agent>,
     veterans: [u32; Role::ALL.len()],
     /// Good runs that were let go of by [`Guild::forget`].
-    forgotten: [u32; Role::ALL.len()],
+    forgotten: BTreeMap<AgentId, Role>,
     /// Projects in the order they appeared; the position picks the banner colour.
     banners: Vec<Arc<str>>,
     /// Time of the newest event.
@@ -209,6 +209,8 @@ impl Guild {
             }
             EventKind::Started { agent, intro } => {
                 self.chat_mut(intro.chat, at);
+                // Somebody goes on with it: it must not count twice.
+                self.forgotten.remove(agent);
                 self.agents
                     .entry(*agent)
                     .and_modify(|a| {
@@ -338,31 +340,36 @@ impl Guild {
             .values()
             .filter(|a| a.intro.role == role && a.outcome().is_some_and(Outcome::is_good))
             .count() as u32;
-        let i = role.index();
-        Skill::from_runs(self.veterans[i] + self.forgotten[i] + live)
+        let gone = self.forgotten.values().filter(|r| **r == role).count() as u32;
+        Skill::from_runs(self.veterans[role.index()] + gone + live)
     }
 
     /// Lets go of runs that ended before `since`; their work still counts as experience.
     pub fn forget(&mut self, since: Millis) {
         let forgotten = &mut self.forgotten;
-        self.agents.retain(|_, a| match a.ended {
+        self.agents.retain(|id, a| match a.ended {
             Some((end, outcome)) if end < since => {
-                forgotten[a.intro.role.index()] += u32::from(outcome.is_good());
+                if outcome.is_good() {
+                    forgotten.insert(*id, a.intro.role);
+                }
                 false
             }
             _ => true,
         });
     }
 
-    /// Projects whose folder is known, the latest used first.
+    /// Names and folders of the projects whose folder is known, the latest used first.
+    /// Two folders can have the same name.
     pub fn folders(&self) -> Vec<(Arc<str>, Arc<str>)> {
         let mut chats: Vec<&Chat> = self.chats.values().collect();
         chats.sort_by_key(|c| (-c.seen, c.id));
         let mut out: Vec<(Arc<str>, Arc<str>)> = Vec::new();
         for c in chats {
-            let known = !c.at.folder.is_empty() && c.project.as_ref() != "?";
-            if known && !out.iter().any(|(name, _)| *name == c.project) {
-                out.push((c.project.clone(), c.at.folder.clone()));
+            let known = !c.at.root.is_empty() && c.project.as_ref() != "?";
+            // The letter of a drive is written both ways.
+            let same = |(_, root): &(_, Arc<str>)| root.eq_ignore_ascii_case(&c.at.root);
+            if known && !out.iter().any(same) {
+                out.push((c.project.clone(), c.at.root.clone()));
             }
         }
         out
@@ -634,6 +641,52 @@ mod tests {
         let role = Role::Scout;
         g.apply(&Event::new(400, EventKind::Veteran { role, runs: 5 }));
         assert_eq!(g.skill(role).runs, 6, "a new base does not undo the work");
+    }
+
+    #[test]
+    fn a_run_that_goes_on_after_it_was_forgotten_counts_once() {
+        let mut g = feed(two_chats());
+        let end = |at| {
+            Event::new(
+                at,
+                EventKind::Ended {
+                    agent: A,
+                    outcome: Outcome::Done,
+                },
+            )
+        };
+        g.apply(&end(300));
+        g.forget(301);
+        let intro = intro(C1, Role::Scout);
+        g.apply(&Event::new(900, EventKind::Started { agent: A, intro }));
+        assert_eq!(g.skill(Role::Scout).runs, 0, "at work again");
+        g.apply(&end(1000));
+        assert_eq!(g.skill(Role::Scout).runs, 1);
+    }
+
+    #[test]
+    fn projects_with_the_same_name_keep_their_folders() {
+        let mut ev = Vec::new();
+        for (n, root) in ["C:/a/web", "C:/b/web", "c:/a/web"].into_iter().enumerate() {
+            let chat = ChatId(n as u64);
+            let (project, title) = ("web".into(), "".into());
+            ev.push((
+                n as Millis,
+                EventKind::Chat {
+                    chat,
+                    project,
+                    title,
+                },
+            ));
+            let place = Box::new(Whereabouts {
+                root: root.into(),
+                ..Whereabouts::default()
+            });
+            ev.push((n as Millis, EventKind::ChatAt { chat, place }));
+        }
+        let folders = feed(ev).folders();
+        let roots: Vec<&str> = folders.iter().map(|(_, root)| root.as_ref()).collect();
+        assert_eq!(roots, ["c:/a/web", "C:/b/web"]);
     }
 
     #[test]

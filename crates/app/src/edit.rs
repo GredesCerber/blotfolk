@@ -3,8 +3,17 @@
 
 use guild_gfx::font;
 
-/// Longer texts are cut: a link into Claude takes about 14,000 characters.
-const LONGEST: usize = 8_000;
+/// Longer texts are cut. The text goes to Claude in a link that takes about 14,000
+/// characters, folder included, and a Russian letter is six of them there.
+const LONGEST: usize = 13_000;
+
+/// What a character takes in a link.
+fn cost(c: char) -> usize {
+    match c {
+        'a'..='z' | 'A'..='Z' | '0'..='9' | '-' | '_' | '.' | '~' => 1,
+        _ => 3 * c.len_utf8(),
+    }
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TextField {
@@ -40,21 +49,24 @@ impl TextField {
         self.text.trim().is_empty()
     }
 
-    /// Puts typed or pasted text at the caret.
-    pub fn insert(&mut self, text: &str) {
-        let room = LONGEST.saturating_sub(self.text.len());
+    /// Puts typed or pasted text at the caret. False when not all of it had room.
+    pub fn insert(&mut self, text: &str) -> bool {
+        let mut room = LONGEST.saturating_sub(self.text.chars().map(cost).sum());
+        let mut fits = true;
         let clean: String = text
             .replace("\r\n", "\n")
             .chars()
             .map(|c| if c == '\t' { ' ' } else { c })
             .filter(|c| *c == '\n' || !c.is_control())
-            .scan(room, |room, c| {
-                *room = room.checked_sub(c.len_utf8())?;
-                Some(c)
+            .map_while(|c| {
+                fits = cost(c) <= room;
+                room = room.saturating_sub(cost(c));
+                fits.then_some(c)
             })
             .collect();
         self.text.insert_str(self.caret, &clean);
         self.caret += clean.len();
+        fits
     }
 
     pub fn backspace(&mut self) {
@@ -209,10 +221,14 @@ mod tests {
     fn pasting_is_cleaned_and_limited() {
         let mut f = TextField::new("a\r\nb\tc\u{7}");
         assert_eq!(f.text(), "a\nb c");
-        f.insert(&"ы".repeat(LONGEST));
-        assert!(f.text().len() <= LONGEST);
-        f.insert("x");
+        assert!(f.insert("x"));
+        assert!(!f.insert(&"ы".repeat(LONGEST)));
+        // Six characters of a link for a letter.
+        let letters = f.text().chars().count();
+        assert!((2_100..2_180).contains(&letters), "{letters}");
+        assert!(!f.insert("ы"));
         f.backspace();
+        assert!(f.insert("ы"));
     }
 
     #[test]

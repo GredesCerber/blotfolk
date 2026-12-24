@@ -422,13 +422,14 @@ fn a_task_is_written_and_goes_to_claude() {
     let (mut show, chat) = waiting_show(Door::Terminal);
     let place = Box::new(Whereabouts {
         folder: folder.as_str().into(),
+        root: folder.as_str().into(),
         ..Whereabouts::default()
     });
     let at = Event::new(show.now + 1, EventKind::ChatAt { chat, place });
     show.app.begin(&[at]);
     show.key(Key::NewTask);
     assert!(show.app.is_typing());
-    let project = show.app.places(&Command::Project("bakery".into()));
+    let project = show.app.places(&Command::Project(folder.as_str().into()));
     show.click(project[0].x + 3, project[0].y + 3);
     assert!(
         show.app.places(&Command::SendTask).is_empty(),

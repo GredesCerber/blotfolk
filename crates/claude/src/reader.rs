@@ -11,6 +11,7 @@ use crate::feed::{CHUNK, Feed, Stamp};
 use crate::journal::Journal;
 use crate::meta::Meta;
 use crate::names::Names;
+use crate::process::{self, Probe};
 use crate::run::{Around, Run, Stage};
 use crate::sessions::Sessions;
 use crate::tree::{Found, Tree};
@@ -54,13 +55,18 @@ impl Reader {
     /// `home` is the `.claude` folder. `since`: runs that ended before this time are
     /// not read, only counted.
     pub fn new(home: PathBuf, since: Millis) -> Reader {
+        Self::with_probe(home, since, Box::new(process::is_alive))
+    }
+
+    /// The same with another way to learn which processes run, for tests.
+    pub fn with_probe(home: PathBuf, since: Millis, is_alive: Probe) -> Reader {
         Reader {
             since,
             now: Millis::MAX,
             awake_since: Millis::MIN,
             feed: Feed::default(),
             names: Names::default(),
-            sessions: Sessions::new(home.join("sessions")),
+            sessions: Sessions::new(home.join("sessions"), is_alive),
             tree: Tree::new(home.join("projects")),
             chats: BTreeMap::new(),
             runs: HashMap::new(),

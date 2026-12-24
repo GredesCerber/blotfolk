@@ -44,8 +44,9 @@ pub enum Command {
     Help,
     Board,
     NewTask,
-    /// The project and the agent type of the new task.
+    /// The project of the new task by its folder: names can be the same.
     Project(Arc<str>),
+    /// The agent type of the new task.
     Kind(Option<Arc<str>>),
     /// A click into the text field with this area.
     Field(Rect),
