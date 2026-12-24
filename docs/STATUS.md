@@ -59,7 +59,7 @@ replay (a past run)  ─┘          (state)  (actors)   └─ dnd   ──┘
 | The transcript format changes | tolerant parser, "unknown" instead of a crash, one crate knows the format |
 | Reading gigabytes at start | live agents first, today's runs in portions, main chats only from the tail |
 | CPU while animating | still layers are cached, only changed rows are enlarged and sent, the frame rate falls when nobody moves |
-| winit 0.30 is known to freeze on Windows when the keyboard layout changes (winit issues 4584, 4857; fixed in the 0.31 betas) | messages sent by a script did not freeze it; needs a real test by hand; move to 0.31 when it is stable |
+| winit 0.30 is known to freeze on Windows when the keyboard layout changes: with a switcher that hooks into every program, such as Punto Switcher (issue 4584, fixed only in the 0.31 betas), and when a window of another thread waits for ours (issue 4857, not fixed anywhere on 2026-12-24) | does not freeze here, see "The keyboard layout" below; on a computer with Punto Switcher it is not tested; move to 0.31 when it is stable |
 
 ### Measured on 2026-12-24 (release build, screen 2880x1620, window 1920x1080)
 | What | Value |
@@ -132,12 +132,19 @@ Tried for real with the final code: a button in the app opened exactly this sess
 
 An agent in a role is not a person: a real friend at the mouse will find more.
 
+## The keyboard layout
+Checked on 2026-12-24 with the exe of d97c10a and the demo, without the owner's keyboard, focus or layout:
+- The window had the focus on a desktop of its own that is never shown, and stood without focus under all others on the ordinary one. Another process sent and posted `WM_INPUTLANGCHANGEREQUEST` (next, previous, Russian, English), then about 600 changes in a row while 40 letters were typed. Every request was answered, the longest in all runs took 47 ms, and all 40 letters arrived.
+- A window made to hang on purpose was caught by the same test. The example from issue 4857 (eframe 0.37 on winit 0.30.13) did not hang on this laptop either, so the known freeze itself was not reproduced here. On the ordinary desktop the app has no windows of other threads, which that issue blames, and no layout switcher is installed.
+- The words typed in the form reach the `claude://code/new` address unchanged: Russian, a new line, quotes, `&`, `%`, `#`. The real chat was not opened.
+- Letters are lost when key messages are posted without a pause, also with no change of the layout. That is the test, not the app: with a real keyboard the letter comes before the release of the key.
+
 ## Reviews
 - Plan: advisor, before the work, and again before the second pass. Code: four independent reviews (core, drawing, window; transcript reader; the workplace, for security; the second pass), and one check that their findings were really closed.
 
 ## Next steps
 1. The owner's answers (below), first of all a new name; then rename the repository folder, crates and window title.
-2. A real test by hand, a working day: typing a task in Russian and switching the keyboard layout (the known winit freeze), a second monitor, sleep and wake, whether the text of a new task really appears in Claude.
+2. A real test by hand, a working day: a second monitor, sleep and wake, whether the text of a new task really appears in Claude.
 3. Then the first real version: tasks started from the house, if answering permissions in a terminal is acceptable; the "To do" column.
 4. Before publishing: the full CI on Linux for the commit to be published (green for 14d4002 on 2026-12-24), and a file with the licences of the libraries next to the exe (MIT and Apache ask for it; `cargo about` can make it).
 5. A covered window still draws at full rate: winit does not report it on Windows.
