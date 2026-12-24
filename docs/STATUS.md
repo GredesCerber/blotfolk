@@ -139,7 +139,7 @@ An agent in a role is not a person: a real friend at the mouse will find more.
 1. The owner's answers (below), first of all a new name; then rename the repository folder, crates and window title.
 2. A real test by hand, a working day: typing a task in Russian and switching the keyboard layout (the known winit freeze), a second monitor, sleep and wake, whether the text of a new task really appears in Claude.
 3. Then the first real version: tasks started from the house, if answering permissions in a terminal is acceptable; the "To do" column.
-4. Before publishing: the full CI on Linux once more (it was green for commit 791e101, before the workplace), and a file with the licences of the libraries next to the exe (MIT and Apache ask for it; `cargo about` can make it).
+4. Before publishing: the full CI on Linux for the commit to be published (green for 14d4002 on 2026-12-24), and a file with the licences of the libraries next to the exe (MIT and Apache ask for it; `cargo about` can make it).
 5. A covered window still draws at full rate: winit does not report it on Windows.
 6. Known small things: a Workflow agent stopped in the middle of a command stays "working" while its chat is active; four real lines in 20 days with a broken emoji are skipped.
 7. Ideas from `research.md`: countdown to the limit reset over a sleeping agent, a picture card of a run. Not promised: tray icon, notifications, Codex agents, a third world.
