@@ -32,7 +32,7 @@ for (const crate of crates) {
   const legal = files.filter((f) => /^(licen[cs]e|copying|notice)/i.test(f) &&
     fs.statSync(path.join(folder, f)).isFile());
   // Where there is a choice, MIT is taken: the shortest one.
-  const mit = /\bOR\b/.test(crate.license) && legal.filter((f) => /mit/i.test(f));
+  const mit = /\bOR\b/.test(crate.license) && !/\bAND\b/.test(crate.license) && legal.filter((f) => /mit/i.test(f));
   const taken = mit && mit.length ? [...mit, ...legal.filter((f) => /^notice/i.test(f))] : legal;
   // The Boost licence does not ask for its text next to a compiled program.
   if (!taken.length && crate.license !== 'BSL-1.0') missing.push(`${crate.name} ${crate.version} (${crate.license})`);
@@ -47,13 +47,22 @@ if (missing.length) {
   process.exit(1);
 }
 
+// The standard library: its own code under the plain MIT text, tables of Unicode in it under
+// the licence of Unicode. Both texts lie in crates that are needed for the build anyway.
+const std = 'the standard library of Rust';
+for (const [name, file] of [['itoa', 'LICENSE-MIT'], ['unicode-ident', 'LICENSE-UNICODE']]) {
+  const crate = metadata.packages.find((p) => p.name === name);
+  const text = read(path.join(path.dirname(crate.manifest_path), file));
+  texts.set(text, [...(texts.get(text) ?? []), std]);
+}
+
 const line = '-'.repeat(78);
 const out = [
   'Blotfolk is under the MIT licence. These libraries are inside of the program:',
   '',
   ...crates.map((c) => `  ${c.name} ${c.version}, ${c.license}, ${c.repository ?? 'crates.io'}`),
   '',
-  'and the standard library of Rust (MIT OR Apache-2.0, https://github.com/rust-lang/rust).',
+  `and ${std}, (MIT OR Apache-2.0) AND Unicode-3.0, https://github.com/rust-lang/rust`,
   ...[...texts].flatMap(([text, users]) => ['', line, users.join(', '), line, '', text]),
   '',
 ].join('\n');

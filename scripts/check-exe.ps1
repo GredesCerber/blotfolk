@@ -39,6 +39,7 @@ if ($said -ne "blotfolk $Version") { throw "says '$said', not 'blotfolk $Version
 if (-not ((& $Exe --licenses | Out-String) -match 'winit')) { throw 'no licences inside' }
 $picture = Join-Path ([IO.Path]::GetTempPath()) "blotfolk-$PID.png"
 & $Exe --demo --shot $picture | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "--shot ended with $LASTEXITCODE" }
 $size = (Get-Item $picture).Length
 Remove-Item $picture
 if ($size -lt 50000) { throw "the picture has only $size bytes" }
