@@ -75,6 +75,7 @@ replay (a past run)  ─┘          (state)  (actors)   └─ dnd   ──┘
 | CPU, minimised | under 0.5 % of one core |
 | Reading 24 hours of runs (about 230 agents) | 6 s in the background, three starts out of three |
 | Numbers against an independent count | 225 of 225 runs the same with the final code |
+| Levels against an independent count | 1044 of 1044 good runs, the same after a restart; about 500 of them read both as agents and as old runs fall on the same days |
 | Last messages found | 133 of 160 agents, 19 of 19 chats; the other 27 are Workflow agents, which return data, not text |
 | Replay of 20 real finished runs | all end with the same tokens and outcome as the live reading |
 
@@ -157,7 +158,7 @@ Checked on 2026-12-24 with the exe of d97c10a and the demo, without the owner's 
 
 ## Gotchas
 - Programs started from the Claude desktop app get a private copy of `%LOCALAPPDATA%`: there the app has another file than when it is started from Explorer. Test "it remembers" from Explorer, or with `LOCALAPPDATA` set to a folder of the test.
-- The first counting of old runs after a restart of the computer can take a minute: the virus scanner looks at every transcript once. It goes on in the background, ten runs at a time, and the remembered levels are there at once.
+- The first counting of old runs after a restart of the computer can take a minute: the virus scanner looks at every transcript once. It goes on in the background, a few runs at a time, and the remembered levels are there at once.
 
 ## Open questions for the owner
 1. Publish the code as its own public repository? Suggested: yes.

@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use guild_core::event::{AgentId, ChatId, ChatState, Day, Event, EventKind, Millis, Role, day_of};
 use guild_core::experience::Past;
@@ -17,9 +18,10 @@ use crate::run::{Around, Run, Stage};
 use crate::sessions::Sessions;
 use crate::tree::{Found, Tree};
 
-/// Old runs counted in one round. Opening a file that a virus scanner has not seen lately
-/// takes long, and live agents must not wait for all of them.
+/// Old runs counted in one round, and more if there is time. Opening a file that a virus
+/// scanner has not seen lately takes long, and live agents must not wait for all of them.
 const OLD_AT_ONCE: usize = 10;
+const COUNTING: Duration = Duration::from_millis(60);
 /// A guess for the backlog.
 const META_SIZE: u64 = 1024;
 const MINUTE: Millis = 60_000;
@@ -274,9 +276,15 @@ impl Reader {
         let Some(uncounted) = &mut self.uncounted else {
             return;
         };
-        let rest = uncounted.len().saturating_sub(OLD_AT_ONCE);
+        let begin = Instant::now();
+        let mut tried = 0;
         let mut changed = BTreeSet::new();
-        for id in uncounted.split_off(rest) {
+        while tried < OLD_AT_ONCE || begin.elapsed() < COUNTING {
+            tried += 1;
+            let Some(id) = uncounted.pop() else {
+                self.uncounted = None;
+                break;
+            };
             let Some(run) = self.runs.get_mut(&id) else {
                 continue;
             };
@@ -292,9 +300,6 @@ impl Reader {
                 run.stage = Stage::Old(Some((day, role)));
                 changed.insert((day, role.index()));
             }
-        }
-        if rest == 0 {
-            self.uncounted = None;
         }
         for (day, role) in changed {
             self.tell_veterans(day, Role::ALL[role], out);

@@ -11,6 +11,8 @@ use crate::memory::{Kept, Memory, Trouble};
 
 /// Changes that come together are written together.
 const SOON: Duration = Duration::from_secs(2);
+/// The same for runs: they end all the time, and are on disk for weeks anyway.
+const CALMLY: Duration = Duration::from_secs(30);
 /// When it could not be written.
 const LATER: Duration = Duration::from_secs(60);
 
@@ -57,7 +59,7 @@ impl Keeper {
     pub fn count(&mut self, past: Past, now: Instant) {
         if self.kept.past != past {
             self.kept.past = past;
-            self.write_soon(now);
+            self.write_by(now + CALMLY);
         }
     }
 
@@ -68,7 +70,11 @@ impl Keeper {
     }
 
     pub fn write_soon(&mut self, now: Instant) {
-        self.due = self.due.or(Some(now + SOON));
+        self.write_by(now + SOON);
+    }
+
+    fn write_by(&mut self, at: Instant) {
+        self.due = Some(self.due.map_or(at, |due| due.min(at)));
     }
 
     /// Writes if it is time to. Returns trouble the person does not know yet.
@@ -144,6 +150,30 @@ mod tests {
         assert!(!dir.path().join("klyaksiki.json").exists());
         assert_eq!(keeper.save(now), None);
         assert_eq!(kept(dir.path()).window, Some(place(99)));
+    }
+
+    #[test]
+    fn runs_are_written_now_and_then_and_a_choice_soon() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut keeper, _) = open(dir.path());
+        let runs = |n| Past::from([(20_800, [n; 8])]);
+        let start = Instant::now();
+        let file = dir.path().join("klyaksiki.json");
+        for second in 0..29 {
+            let now = start + Duration::from_secs(second);
+            keeper.count(runs(second as u32 + 1), now);
+            keeper.tick(now);
+            assert!(!file.exists(), "second {second}");
+        }
+        keeper.tick(start + CALMLY);
+        assert_eq!(kept(dir.path()).past, runs(29));
+        // Whatever comes first takes everything with it.
+        let now = start + CALMLY + SOON;
+        keeper.count(runs(40), now);
+        keeper.look((0, Lang::Ru), now);
+        keeper.tick(now + SOON);
+        let all = kept(dir.path());
+        assert_eq!((all.world, all.past), (Some(0), runs(40)));
     }
 
     #[test]

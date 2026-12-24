@@ -381,7 +381,7 @@ fn many_old_runs_are_counted_bit_by_bit() {
         let events = reader.poll(T0 + round, PLENTY);
         events.iter().for_each(|e| guild.apply(e));
         let runs = guild.skill(Role::Scout).runs;
-        assert!(runs > last || last == 35, "round {round}");
+        assert!(runs >= last.max(35.min(10 * round as u32)), "round {round}");
         last = runs;
         if reader.backlog() == 0 {
             break;
