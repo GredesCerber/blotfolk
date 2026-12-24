@@ -101,7 +101,7 @@ The house stops being an aquarium: what needs the person is visible, one click a
 1. **A chat waits, a click opens it.** List "Waiting for you", the raised hand in the scene, a button on the card, key W. Tested for real: a click in the window opened the chat that asked for a permission.
 2. **Read the result** of an agent or a chat on a sheet; pull requests, links and files are buttons.
 3. **New task:** project, agent type, text; Claude's own window opens with everything filled in. Tested: the page of a new chat opens, also with 3,000 Russian letters. That the text is filled in is from the documentation, not seen.
-4. **Board** (key B, a click on the board on the wall): waiting for you, in work, answered in 24 hours. It fills itself; "answered" is not "done", only the person knows that.
+4. **Board** (key B, a click on the board on the wall): waiting for you, in progress, answered in 24 hours. It fills itself; "answered" is not "done", only the person knows that.
 
 ### Not done, on purpose
 | What | Why | What is known |
@@ -118,16 +118,26 @@ The house stops being an aquarium: what needs the person is visible, one click a
 - 2026-12-24 - "the day" is the last 24 hours - the work of the night is there in the morning.
 - 2026-12-24 - walkers pass behind desks and people - nobody covers a face or a bubble.
 
+## Second pass of the night: the first meeting
+Not new functions, but a smooth first look. What was done on 2026-12-24 from 05:30:
+1. **The reviews were checked by somebody else.** Of the 20 findings that were called fixed, 5 were only partly fixed and the fixes had brought new mistakes. All of them are fixed now with tests: a session file of a crashed process spoke for its chat for ever, two processes of one chat, files behind a link, `claude` taken from the current folder, a passed test named "shows 2 errors", projects with the same name, too long tasks. Lesson: "fixed" needs a second reader, too.
+2. **The numbers were counted a second time** by a separate program written without a look at this code (`scripts/count.mjs`, compared run by run by `cargo run --release -p guild-claude --example compare`). Three times in a row 229, 229 and 228 finished runs of the last 24 hours had the same outcome, tokens, cache, start and end; none differed.
+3. **Newcomers.** Fresh agents played people who see the app for the first time, with nothing but pictures of the window (`crates/app/examples/walk.rs`): a friend at a 1366x768 laptop, a developer with many chats on a large screen, an English-speaking D&D player in a small window. What they stumbled over is fixed; the tests are in `first_meeting` of `crates/app/tests/app.rs`.
+4. **Small screens.** Only whole enlargements were used, so a 1366x768 laptop got a tiny window. Now the window is filled (`crates/app/src/fit.rs`).
+5. **The guild was put next to the office** and got surroundings as rich as the street of the office.
+
+An agent in a role is not a person: a real friend at the mouse will find more.
+
 ## Reviews
-- Plan: advisor, before the work. Code: three independent reviews (core, drawing, window; transcript reader; the workplace, for security), all important findings fixed with tests. Pictures: one look with the eyes of a first-time user; fixed except for the points in "Next steps".
+- Plan: advisor, before the work, and again before the second pass. Code: four independent reviews (core, drawing, window; transcript reader; the workplace, for security; the second pass), and one check that their findings were really closed.
 
 ## Next steps
 1. The owner's answers (below), first of all a new name; then rename the repository folder, crates and window title.
 2. A real test by hand, a working day: typing a task in Russian and switching the keyboard layout (the known winit freeze), a second monitor, sleep and wake, whether the text of a new task really appears in Claude.
 3. Then the first real version: tasks started from the house, if answering permissions in a terminal is acceptable; the "To do" column.
-4. Run the full CI once more: it was green on Linux for commit 791e101, before the workplace.
+4. Before publishing: the full CI on Linux once more (it was green for commit 791e101, before the workplace), and a file with the licences of the libraries next to the exe (MIT and Apache ask for it; `cargo about` can make it).
 5. A covered window still draws at full rate: winit does not report it on Windows.
-6. Known small things: a crashed Claude process leaves its chat "busy" until its file is gone; a Workflow agent stopped in the middle of a command stays "working" while its chat is active; four real lines in 20 days with a broken emoji are skipped.
+6. Known small things: a Workflow agent stopped in the middle of a command stays "working" while its chat is active; four real lines in 20 days with a broken emoji are skipped.
 7. Ideas from `research.md`: countdown to the limit reset over a sleeping agent, a picture card of a run. Not promised: tray icon, notifications, Codex agents, a third world.
 
 ## Open questions for the owner

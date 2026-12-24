@@ -27,21 +27,40 @@ pub enum Target {
     File(PathBuf),
 }
 
-pub fn open(target: &Target) -> Result<(), String> {
+/// Why something was not opened. The words for the person are in `text.rs`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Problem {
+    FolderGone,
+    /// Claude Code is not among the programs.
+    NoClaude,
+    Other(String),
+}
+
+impl From<String> for Problem {
+    fn from(why: String) -> Self {
+        Problem::Other(why)
+    }
+}
+
+pub fn open(target: &Target) -> Result<(), Problem> {
     match target {
-        Target::Chat(Door::App(id)) => address(&chat_address(id).ok_or("bad chat id")?),
-        Target::Chat(Door::Background(id)) => attach(id),
-        Target::Chat(Door::Closed | Door::Terminal) => Err("nowhere to go".to_string()),
+        Target::Chat(Door::App(id)) => {
+            let link = chat_address(id).ok_or_else(|| "bad chat id".to_string())?;
+            address(&link)?;
+        }
+        Target::Chat(Door::Background(id)) => attach(id)?,
+        Target::Chat(Door::Closed | Door::Terminal) => Err("nowhere to go".to_string())?,
         Target::NewChat { folder, text } => {
             if !Path::new(folder).is_dir() {
-                return Err("the folder of the project is gone".to_string());
+                return Err(Problem::FolderGone);
             }
-            address(&new_chat_address(folder, text))
+            address(&new_chat_address(folder, text))?;
         }
-        Target::Web(url) if url.starts_with("https://") => address(url),
-        Target::Web(_) => Err("only https pages are opened".to_string()),
-        Target::File(path) => show(path),
+        Target::Web(url) if url.starts_with("https://") => address(url)?,
+        Target::Web(_) => Err("only https pages are opened".to_string())?,
+        Target::File(path) => show(path)?,
     }
+    Ok(())
 }
 
 /// The address of a chat, if the id looks like one: `local_` and a UUID.
@@ -74,16 +93,17 @@ pub fn is_session_id(id: &str) -> bool {
 }
 
 /// Opens a background session in a terminal window of its own.
-fn attach(id: &str) -> Result<(), String> {
+fn attach(id: &str) -> Result<(), Problem> {
     if !is_session_id(id) {
-        return Err("bad session id".to_string());
+        return Err("bad session id".to_string().into());
     }
     let folders = std::env::var_os("PATH").unwrap_or_default();
-    let claude = find_claude(std::env::split_paths(&folders)).ok_or("claude is not found")?;
+    let claude = find_claude(std::env::split_paths(&folders)).ok_or(Problem::NoClaude)?;
     let mut command = std::process::Command::new(claude);
     command.args(["attach", id]);
     new_console(&mut command);
-    command.spawn().map(drop).map_err(|e| e.to_string())
+    command.spawn().map(drop).map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 /// Claude Code in the folders for programs: an exe or, from npm, a script. The command
@@ -240,7 +260,7 @@ mod tests {
             folder: "C:/no/such/folder".to_string(),
             text: "x".to_string(),
         };
-        assert!(open(&gone).is_err());
+        assert_eq!(open(&gone), Err(Problem::FolderGone));
     }
 
     #[test]

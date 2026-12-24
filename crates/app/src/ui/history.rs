@@ -36,6 +36,8 @@ pub fn draw(ui: &mut Ui, app: &App, scene: Rect) {
         Only::Working => Some(words.working),
         Only::Done => Some(words.finished),
         Only::Failed => Some(words.losses),
+        Only::Longest => Some(words.time),
+        Only::Costly => Some(words.tokens),
     };
     let of = match &app.filter {
         Filter::All => None,
@@ -64,13 +66,20 @@ pub fn draw(ui: &mut Ui, app: &App, scene: Rect) {
 
     let since = app.since();
     let kind = |a: &&Agent| match app.only {
-        Only::All => true,
+        Only::All | Only::Longest | Only::Costly => true,
         Only::Working => a.is_working(),
         Only::Done => a.outcome().is_some_and(Outcome::is_good),
         Only::Failed => a.outcome().is_some_and(|o| !o.is_good()),
     };
     let mut runs: Vec<&Agent> = app.guild.visible(&app.filter, since).filter(kind).collect();
-    runs.sort_by_key(|a| (-a.started, a.id));
+    runs.sort_by_key(|a| {
+        let first = match app.only {
+            Only::Longest => a.duration(app.now),
+            Only::Costly => i64::try_from(a.tokens.headline()).unwrap_or(i64::MAX),
+            _ => a.started,
+        };
+        (std::cmp::Reverse(first), a.id)
+    });
     let total = runs.len().to_string();
     ui.c.text_right(r.right() - 28, r.y + 6, &total, ui.ink.dim);
 

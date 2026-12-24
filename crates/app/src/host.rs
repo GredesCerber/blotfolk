@@ -200,7 +200,7 @@ impl Host {
             }
             Some(Request::Open(target)) => match crate::open::open(&target) {
                 Ok(()) => self.app.opened(&target),
-                Err(problem) => self.app.say(&problem),
+                Err(problem) => self.app.failed(&problem),
             },
             None => {}
         }

@@ -149,21 +149,51 @@ Pull request: https://github.com/example/moon-rover/pull/14"),
 "The trip is recorded: 40 seconds, two rocks, one turn. The file lies next to the other shows."),
 ];
 
-/// Last messages of the chats, in the order of `CHATS`: Russian, English.
+/// What a chat said last: while it works, and when it is the person's turn.
+struct Said {
+    working: (&'static str, &'static str),
+    waiting: (&'static str, &'static str),
+}
+
+/// In the order of `CHATS`: Russian, English.
 #[rustfmt::skip]
-const CHATS: [(&str, &str); 6] = [
-    ("Собираю корзину заново. Помощники ищут, где считается скидка, и проверяют оплату. Напишу, когда всё сойдётся.",
-     "Rebuilding the cart. The helpers look for the discount and check the payment. I will write when everything fits."),
-    ("Прогноз на неделю готов: семь дней, новые значки и карта осадков.\n\nОн больше не опаздывает: города спрашиваются по отдельности.",
-     "The weekly forecast is ready: seven days, new icons and a rain map.\n\nIt is no longer late: the towns are asked one by one."),
-    ("Нашёл 14 старых маршрутов, все есть в архиве. Можно ли удалить их из проекта?",
-     "Found 14 old routes, all of them are in the archive. May I delete them from the project?"),
-    ("Семь описаний чая из двенадцати готовы, потом кончился лимит. Напишите «продолжай», и я сделаю остальные пять.",
-     "Seven of twelve tea descriptions are ready, then the limit ran out. Write \"go on\" and I will do the other five."),
-    ("Журнал поломок собран: 23 записи за месяц. Чаще всего подводило левое заднее колесо, девять раз.",
-     "The breakdown log is ready: 23 records in a month. The left rear wheel failed most often, nine times."),
-    ("Подобрал пять звуков для ежа: фырканье, шорох листьев, топот, зевок и довольное пыхтение.",
-     "Five sounds for the hedgehog: a snort, rustling leaves, little steps, a yawn and a happy puff."),
+const CHATS: [Said; 6] = [
+    Said {
+        working: ("Собираю корзину заново. Помощники ищут, где считается скидка, и проверяют оплату. Напишу, когда всё сойдётся.",
+                  "Rebuilding the cart. The helpers look for the discount and check the payment. I will write when everything fits."),
+        waiting: ("Корзина собрана заново, скидка считается один раз.",
+                  "The cart is rebuilt, the discount is counted once."),
+    },
+    Said {
+        working: ("Разбираюсь, почему прогноз опаздывает. Один помощник читает, откуда приходит погода, другой рисует значки.",
+                  "Finding out why the forecast is late. One helper reads where the weather comes from, another draws the icons."),
+        waiting: ("Прогноз на неделю готов: семь дней, новые значки и карта осадков.\n\nОн больше не опаздывает: погоду каждого города программа запрашивает отдельно.",
+                  "The weekly forecast is ready: seven days, new icons and a rain map.\n\nIt is no longer late: every town is asked on its own."),
+    },
+    Said {
+        working: ("Учу марсоход объезжать камни. Советник выбирает дорогу, наладчик чинит сборку датчиков.",
+                  "Teaching the rover to go around rocks. The advisor chooses the way, the sensor build is being repaired."),
+        waiting: ("Нашёл 14 старых маршрутов, все есть в архиве. Можно ли удалить их из проекта?",
+                  "Found 14 old routes, all of them are in the archive. May I delete them from the project?"),
+    },
+    Said {
+        working: ("Описываю чаи для витрины, по две строки на каждый.",
+                  "Describing the teas for the shop window, two lines each."),
+        waiting: ("Тексты для витрины готовы: двенадцать чаёв, по две строки на каждый. Помощник упёрся в лимит на восьмом, остальные я дописал сам.",
+                  "The texts for the shop window are ready: twelve teas, two lines each. The helper ran out of limit at the eighth, I wrote the rest myself."),
+    },
+    Said {
+        working: ("Собираю записи о поломках за месяц.",
+                  "Collecting the breakdown records of the month."),
+        waiting: ("Журнал поломок собран: 23 записи за месяц. Чаще всего подводило левое заднее колесо, девять раз.",
+                  "The breakdown log is ready: 23 records in a month. The left rear wheel failed most often, nine times."),
+    },
+    Said {
+        working: ("Слушаю, какие звуки издаёт ёж.",
+                  "Listening to the sounds a hedgehog makes."),
+        waiting: ("Подобрал пять звуков для ежа: фырканье, шорох листьев, топот, зевок и довольное пыхтение.",
+                  "Five sounds for the hedgehog: a snort, rustling leaves, little steps, a yawn and a happy puff."),
+    },
 ];
 
 /// The last message of whoever did this task: Russian, English.
@@ -172,6 +202,9 @@ pub fn of_task(english: &str) -> (&'static str, &'static str) {
     found.map_or(("", ""), |(_, ru, en)| (ru, en))
 }
 
-pub fn of_chat(n: usize) -> (&'static str, &'static str) {
-    CHATS.get(n).copied().unwrap_or(("", ""))
+pub fn of_chat(n: usize, is_working: bool) -> (&'static str, &'static str) {
+    CHATS.get(n).map_or(("", ""), |said| match is_working {
+        true => said.working,
+        false => said.waiting,
+    })
 }

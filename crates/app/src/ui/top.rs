@@ -124,19 +124,22 @@ pub fn draw(ui: &mut Ui, app: &App, r: Rect) {
         }
         let area = Rect::new(pen - 3, y, w + 6, 16);
         if app.replay.is_none() {
-            // The first three lead to the runs behind the number.
+            // Every number leads to the runs behind it.
             let only = [
                 Only::Working,
                 Only::Done,
                 Only::Failed,
-                Only::All,
-                Only::All,
+                Only::Longest,
+                Only::Costly,
             ][n];
             if ui.hot(area) {
                 ui.c.soft_rect(area, ui.ink.raised);
             }
             ui.hit(area, Command::Show(only));
-            ui.tip(area, || meaning(app, n, &counters));
+            // The list that a click has opened begins right below.
+            if app.panel != Panel::History {
+                ui.tip(area, || meaning(app, n, &counters));
+            }
         }
         let end = ui.c.text(pen, y + 2, name, ui.ink.dim);
         ui.c.text(end + 4, y + 2, value, *color);

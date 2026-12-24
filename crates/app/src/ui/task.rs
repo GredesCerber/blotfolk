@@ -16,9 +16,7 @@ const WIDTH: i32 = 380;
 /// Width of the text inside the field.
 pub const FIELD_WIDTH: i32 = WIDTH - 30;
 pub const FIELD_LINE: i32 = 11;
-const FIELD_LINES: usize = 6;
-/// More projects and agent types than this do not help to choose.
-const MOST: usize = 12;
+const FIELD_LINES: usize = 5;
 
 /// The first line shown: the caret is always in view.
 pub fn first_line(field: &TextField) -> usize {
@@ -45,14 +43,17 @@ pub fn draw(ui: &mut Ui, app: &App, scene: Rect) {
     let mut y = r.y + 25;
     ui.heading(r.x + 10, y, label.where_);
     let folders = &app.task_lists.0;
-    let projects = folders.iter().take(MOST).map(|(name, folder)| Chip {
+    let projects = folders.iter().map(|(name, folder)| Chip {
         text: project_name(name, folder, folders),
         color: banner_color(app.guild.banner(name)),
         on: app.task.project.as_ref() == Some(folder),
         command: Command::Project(folder.clone()),
     });
     y = chips(ui, r, y + 12, projects.collect(), 2);
-    let folder = app.task.project.as_deref().unwrap_or_default();
+    let folder = match folders.is_empty() {
+        true => label.no_folders,
+        false => app.task.project.as_deref().unwrap_or_default(),
+    };
     ui.c.text(r.x + 10, y, &font::fit(folder, r.w - 20), ink.dim);
     y += 14;
 
@@ -68,7 +69,7 @@ pub fn draw(ui: &mut Ui, app: &App, scene: Rect) {
     let role_of = |name: &str| Role::from_type(name, None);
     let chip = |name: &Arc<str>| {
         let role = role_of(name);
-        let same = kinds.iter().take(MOST).filter(|k| role_of(k) == role);
+        let same = kinds.iter().filter(|k| role_of(k) == role);
         let text = match same.count() {
             0 | 1 => words.role(role).to_string(),
             _ => format!("{}: {}", words.role(role), short_type(name)),
@@ -80,7 +81,7 @@ pub fn draw(ui: &mut Ui, app: &App, scene: Rect) {
             command: Command::Kind(Some(name.clone())),
         }
     };
-    let chosen = kinds.iter().take(MOST).map(chip);
+    let chosen = kinds.iter().map(chip);
     y = chips(
         ui,
         r,

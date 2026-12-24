@@ -5,7 +5,7 @@ use guild_core::event::{ChatState, Outcome};
 use guild_gfx::canvas::Rect;
 use guild_gfx::font;
 
-use super::card::reason;
+use super::card::{open_label, reason};
 use super::history::mark;
 use super::{Command, READING_WIDTH, Ui, chat_title};
 use crate::app::{App, Reading};
@@ -65,9 +65,15 @@ pub fn draw(ui: &mut Ui, app: &App, sheet: &Reading, scene: Rect) {
     }
     let close = Rect::new(r.right() - 21, r.y + 5, 16, 14);
     ui.button(close, "✗", false, Command::Close);
-    if let Some(chat) = chat.filter(|c| c.state != ChatState::Closed) {
+    if let Some(chat) = chat {
         let b = Rect::new(r.x + 10, r.bottom() - 24, r.w - 20, 17);
-        ui.button(b, label.open_chat, true, Command::OpenChat(chat.id));
+        match open_label(label, chat) {
+            Some(text) => ui.button(b, text, true, Command::OpenChat(chat.id)),
+            None if chat.state != ChatState::Closed => {
+                ui.c.text(b.x, b.y + 4, label.tip_foreign, ink.dim);
+            }
+            None => {}
+        }
     }
 
     let mut top = r.y + 34;
@@ -155,6 +161,12 @@ pub fn draw(ui: &mut Ui, app: &App, sheet: &Reading, scene: Rect) {
 
 /// The link whose address stands in this line.
 fn links_in(report: &Report, text: &str) -> Option<usize> {
-    let here = |link: &Link| matches!(link, Link::Web { url, .. } if text.contains(url.as_str()));
-    report.links.iter().position(here)
+    let length = |link: &Link| match link {
+        Link::Web { url, .. } if text.contains(url.as_str()) => Some(url.len()),
+        _ => None,
+    };
+    // `.../pull/2` is a part of `.../pull/27`: the longest one is meant.
+    let here = report.links.iter().enumerate();
+    let here = here.filter_map(|(n, link)| Some((length(link)?, n)));
+    here.max().map(|(_, n)| n)
 }

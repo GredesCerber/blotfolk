@@ -14,6 +14,9 @@ mod texts;
 /// The story repeats after this many seconds, with new agents.
 pub const LOOP: i64 = 200;
 const SECOND: Millis = 1000;
+const HOUR: Millis = 3_600 * SECOND;
+/// Events kept for replays; three hours of the story are about 40,000.
+const MOST_TOLD: usize = 60_000;
 
 /// 15 January 2027, 14:20 UTC: the clock of pictures drawn to files.
 pub const PICTURE_TIME: Millis = 1_800_022_800_000;
@@ -45,7 +48,7 @@ const CHATS: [Chat; 6] = [
         project: "moon-rover",
         ru: "Объезд камней",
         en: "Rock avoidance",
-        states: &[(0, Busy), (34, Asking), (62, Busy)],
+        states: &[(0, Busy), (34, Asking), (140, Busy)],
     },
     Chat {
         project: "tea-shop",
@@ -453,11 +456,14 @@ impl Demo {
             self.ahead = next;
         }
         self.told.extend(out.iter().cloned());
-        // Replays need only the latest rounds.
-        let old = now - 4 * LOOP * SECOND;
-        if self.told.len() > 40_000 {
-            self.told
-                .retain(|e| e.at >= old || matches!(e.kind, EventKind::Chat { .. }));
+        if self.told.len() > MOST_TOLD {
+            // Replays of the last hours stay, and who did what: results are looked up by it.
+            let (old, start) = (now - 3 * HOUR, self.start);
+            self.told.retain(|e| match e.kind {
+                EventKind::Chat { .. } => true,
+                EventKind::Started { .. } => e.at >= old - 6 * HOUR,
+                _ => e.at >= old || (e.at < start && now - start < 9 * HOUR),
+            });
         }
         out
     }
@@ -476,7 +482,11 @@ impl Demo {
             }
             Who::Chat(id) => {
                 let n = (0..CHATS.len()).find(|n| chat_id(*n) == id);
-                n.map_or(("", ""), texts::of_chat)
+                let last = self.told.iter().rev().find_map(|e| match &e.kind {
+                    EventKind::ChatState { chat, state } if *chat == id => Some(*state),
+                    _ => None,
+                });
+                n.map_or(("", ""), |n| texts::of_chat(n, last == Some(Busy)))
             }
         };
         let text = match self.lang {

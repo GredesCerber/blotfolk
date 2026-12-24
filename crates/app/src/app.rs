@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use guild_claude::Who;
-use guild_core::event::{AgentId, ChatId, ChatState, Door, Event, EventKind, Millis};
+use guild_core::event::{AgentId, ChatId, ChatState, Door, Event, EventKind, Millis, Role};
 use guild_core::layout;
 use guild_core::model::{Agent, Chat, Filter, Guild, ProjectRow};
 use guild_core::stage::{ActorId, Stage};
@@ -16,7 +16,7 @@ use guild_kit::{Lang, World};
 use crate::args::Panel;
 use crate::edit::{Move, TextField};
 use crate::feed::Order;
-use crate::open::Target;
+use crate::open::{Problem, Target};
 use crate::report::{Link, Report, Tone};
 use crate::text::labels;
 use crate::ui::{self, Command, Hit};
@@ -48,6 +48,10 @@ pub enum Only {
     Done,
     /// Everything that did not end well.
     Failed,
+    /// All, those that took the most time first.
+    Longest,
+    /// All, those that took the most tokens first.
+    Costly,
 }
 
 /// How often the picture has to change.
@@ -270,6 +274,8 @@ pub struct App {
     pub only: Only,
     /// Where a card or a form was opened from: Esc leads back there.
     back: Panel,
+    /// The filter to return to after the history of one chat.
+    before_team: Option<Filter>,
     /// Nothing was clicked yet: a line says what this is.
     pub is_new_here: bool,
     /// Chats that answered while the app was open and were not opened from here.
@@ -278,8 +284,12 @@ pub struct App {
     started: Millis,
     /// Names of the projects in the order of the list.
     order: Vec<Arc<str>>,
+    /// The latest runs in the order of the list.
+    latest: Vec<AgentId>,
     /// When the mouse moved last.
     moved: Millis,
+    /// The project in view when the form was opened last.
+    form_view: Option<Arc<str>>,
     /// Projects and agent types of the form, as they were when it was opened.
     pub task_lists: TaskLists,
     pub now: Millis,
@@ -336,11 +346,14 @@ impl App {
             board_scroll: 0,
             only: Only::All,
             back: Panel::None,
+            before_team: None,
             is_new_here: false,
             news: BTreeSet::new(),
             started: now,
             order: Vec::new(),
+            latest: Vec::new(),
             moved: 0,
+            form_view: None,
             task_lists: TaskLists::default(),
             now,
             offset,
@@ -485,16 +498,28 @@ impl App {
         rows
     }
 
-    fn settle_projects(&mut self) {
+    /// The latest arrivals and ends, newest first, just as steady.
+    pub fn latest(&self) -> impl Iterator<Item = &Agent> {
+        self.latest
+            .iter()
+            .filter_map(|id| self.guild.agents.get(id))
+    }
+
+    fn settle_lists(&mut self) {
+        // What was touched in the last hour comes first: that seldom changes.
+        let lately = self.now - HOUR;
+        let chats = self.guild.chats.values();
+        let touched = chats.filter(|c| c.seen >= lately || c.state == ChatState::Busy);
+        let fresh: BTreeSet<Arc<str>> = touched.map(|c| c.project.clone()).collect();
         let over = self.mouse.is_some_and(|(x, _)| x < ui::SIDE_WIDTH);
-        if self.order.is_empty() || !over || self.now - self.moved > HELD {
+        if !over || self.now - self.moved > HELD {
             let mut rows = self.guild.projects(self.since());
-            // Those with something going on first, by name: numbers change all the time.
-            rows.sort_by(|a, b| {
-                let idle = |p: &ProjectRow| p.working == 0 && !p.busy && !p.asking;
-                (idle(a), &a.name).cmp(&(idle(b), &b.name))
-            });
+            rows.sort_by_key(|p| (!fresh.contains(&p.name), p.name.clone()));
             self.order = rows.into_iter().map(|p| p.name).collect();
+            let when = |a: &Agent| a.ended.map_or(a.started, |(at, _)| at);
+            let mut last: Vec<&Agent> = self.guild.visible(&self.filter, self.since()).collect();
+            last.sort_by_key(|a| (std::cmp::Reverse(when(a)), a.id));
+            self.latest = last.iter().take(ui::MOST_NEWS).map(|a| a.id).collect();
         }
     }
 
@@ -616,6 +641,11 @@ impl App {
         None
     }
 
+    /// Does what a click on something would do.
+    pub fn act(&mut self, command: Command) -> Option<Request> {
+        self.command(command, 0)
+    }
+
     fn command(&mut self, command: Command, x: i32) -> Option<Request> {
         match command {
             Command::Nothing => {}
@@ -635,14 +665,14 @@ impl App {
                 }
             }
             Command::Help => {
-                self.back = Panel::None;
+                self.leave_lists();
                 self.panel = match self.panel {
                     Panel::Help => Panel::None,
                     _ => Panel::Help,
                 };
             }
             Command::Board => {
-                self.back = Panel::None;
+                self.leave_lists();
                 self.panel = match self.panel {
                     Panel::Board => Panel::None,
                     _ => Panel::Board,
@@ -650,21 +680,28 @@ impl App {
             }
             Command::NewTask => {
                 self.reading = None;
+                self.loading = None;
                 self.back = match self.panel {
                     Panel::Board => Panel::Board,
                     _ => Panel::None,
                 };
                 self.panel = Panel::Task;
-                let kinds = self.guild.kinds().into_iter().map(|(name, _)| name);
-                self.task_lists = (self.guild.folders(), kinds.collect());
-                if self.task.project.is_none() {
-                    // The project in view, else the one used last.
-                    let folders = &self.task_lists.0;
-                    let open = self.open_project();
-                    let mine = folders.iter().find(|(name, _)| Some(name) == open.as_ref());
-                    let folder = mine.or(folders.first()).map(|(_, folder)| folder);
-                    self.task.project = folder.cloned();
+                self.list_choices();
+                // The project in view; else the one of the draft, or the one used last.
+                let folders = &self.task_lists.0;
+                let open = self.open_project();
+                let mine = folders.iter().find(|(name, _)| Some(name) == open.as_ref());
+                let latest = self.guild.folders();
+                // Another project was chosen on the left since the form was open last.
+                let is_other = open.is_some() && open != self.form_view;
+                let folder = match &self.task.project {
+                    Some(_) if !is_other => None,
+                    _ => mine.or(latest.first()),
+                };
+                if let Some((_, folder)) = folder {
+                    self.task.project = Some(folder.clone());
                 }
+                self.form_view = open;
             }
             Command::Project(folder) => self.task.project = Some(folder),
             Command::Kind(kind) => self.task.kind = kind,
@@ -683,7 +720,7 @@ impl App {
             }
             Command::SendTask => return self.send_task(),
             Command::History => {
-                self.back = Panel::None;
+                self.leave_lists();
                 self.only = Only::All;
                 self.panel = match self.panel {
                     Panel::History => Panel::None,
@@ -699,11 +736,13 @@ impl App {
                 self.history_scroll = 0;
             }
             Command::Team(chat) => {
+                self.before_team.get_or_insert(self.filter.clone());
                 self.set_filter(Filter::Chat(chat));
                 return self.command(Command::Show(Only::All), x);
             }
             Command::Filter(filter) => {
                 self.replay = None;
+                self.before_team = None;
                 self.set_filter(filter);
             }
             Command::Select(id) => self.select(Some(id)),
@@ -764,8 +803,12 @@ impl App {
             Command::Close if self.reading.is_some() => self.reading = None,
             Command::Close => {
                 if self.panel != Panel::None {
+                    self.loading = None;
                     self.panel = std::mem::take(&mut self.back);
                     self.selected = None;
+                    if self.panel == Panel::None {
+                        self.leave_lists();
+                    }
                 } else if self.replay.is_some() {
                     self.replay = None;
                     self.selected = None;
@@ -810,6 +853,26 @@ impl App {
             }
         }
         None
+    }
+
+    /// Before another panel opens: nothing stays over it, and Esc closes it.
+    fn leave_lists(&mut self) {
+        self.reading = None;
+        self.back = Panel::None;
+        if let Some(filter) = self.before_team.take() {
+            self.set_filter(filter);
+        }
+    }
+
+    /// Projects and agent types for the form, in an order that is the same next time.
+    fn list_choices(&mut self) {
+        let mut folders = self.guild.folders();
+        folders.truncate(ui::MOST_CHOICES);
+        folders.sort();
+        let kinds = self.guild.kinds().into_iter().map(|(name, _)| name);
+        let mut kinds: Vec<Arc<str>> = kinds.take(ui::MOST_CHOICES).collect();
+        kinds.sort_by_key(|name| (Role::from_type(name, None).index(), name.clone()));
+        self.task_lists = (folders, kinds);
     }
 
     /// Keys go into the text field now.
@@ -891,6 +954,16 @@ impl App {
         Some(Request::Open(target))
     }
 
+    /// Something could not be opened.
+    pub fn failed(&mut self, problem: &Problem) {
+        let label = labels(self.lang);
+        match problem {
+            Problem::FolderGone => self.say(label.folder_gone),
+            Problem::NoClaude => self.say(label.no_program),
+            Problem::Other(why) => self.say(&format!("{}: {why}", label.not_opened)),
+        }
+    }
+
     /// Shows a short message for a few seconds.
     pub fn say(&mut self, text: &str) {
         self.notice = Some((text.to_string(), NOTICE));
@@ -924,7 +997,8 @@ impl App {
 
     pub fn select(&mut self, id: Option<ActorId>) {
         self.loading = None;
-        if matches!(self.panel, Panel::History | Panel::Board) {
+        self.reading = None;
+        if id.is_some() && matches!(self.panel, Panel::History | Panel::Board) {
             self.back = self.panel.clone();
         }
         if let (Some(replay), Some(id)) = (&self.replay, id)
@@ -958,7 +1032,7 @@ impl App {
     }
 
     /// The chat whose sign over the head is at this point: a raised hand or a letter.
-    fn sign_under(&self, x: i32, y: i32) -> Option<ChatId> {
+    pub fn sign_under(&self, x: i32, y: i32) -> Option<ChatId> {
         let news = |id| self.replay.is_none() && self.is_news(id);
         let at = (x - self.scene.x, y - self.scene.y);
         let inside = self.scene.contains(x, y);
@@ -1057,7 +1131,7 @@ impl App {
             selected: self.selected,
             news,
         };
-        self.settle_projects();
+        self.settle_lists();
         let mut painter = self.painters[self.world]
             .take()
             .unwrap_or_else(|| Painter::new(theme));
@@ -1070,9 +1144,10 @@ impl App {
         // The panels know how far their lists go.
         self.projects_scroll = drawn.scroll.projects;
         self.history_scroll = drawn.scroll.history;
-        self.board_scroll = drawn.scroll.board;
-        if let Some(reading) = &mut self.reading {
-            reading.scroll = drawn.scroll.reading;
+        match &mut self.reading {
+            Some(reading) => reading.scroll = drawn.scroll.reading,
+            // Under a sheet the board is not drawn and keeps its place.
+            None => self.board_scroll = drawn.scroll.board,
         }
         self.size = (c.width(), c.height());
         if let Some((old, age)) = &self.wipe

@@ -39,7 +39,8 @@ pub fn draw(ui: &mut Ui, app: &App, scene: Rect) {
         let end = ui.c.text(x + 20, y, word, ink.text);
         if !says_the_same(word, plain) {
             let room = x + half - end - 6;
-            ui.c.text(end + 4, y, &font::fit(plain, room), ink.dim);
+            let plain = font::fit(&format!("({plain})"), room);
+            ui.c.text(end + 4, y, &plain, ink.dim);
         }
     };
 

@@ -66,7 +66,12 @@ pub fn draw(ui: &mut Ui, app: &App, r: Rect) {
             vec![
                 format!("{}: {}", words.role(role), label.roles_do[role.index()]),
                 format!("{}: {}", label.tip_done_role, skill.runs),
-                format!("{}: {left}", label.tip_next),
+                format!(
+                    "{} {}: {} {left}",
+                    words.level,
+                    skill.level + 1,
+                    label.tip_next
+                ),
             ]
         });
     }

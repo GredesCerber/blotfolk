@@ -15,7 +15,7 @@ mod top;
 use std::sync::Arc;
 
 use guild_claude::Who;
-use guild_core::event::{AgentId, ChatId};
+use guild_core::event::{AgentId, ChatId, ChatState, Door};
 use guild_core::layout::{self, Place};
 use guild_core::model::{Chat, Filter};
 use guild_core::stage::ActorId;
@@ -30,6 +30,9 @@ use crate::text::labels;
 pub const SIDE_WIDTH: i32 = PANELS.0;
 pub const TOP_HEIGHT: i32 = PANELS.1;
 pub const BOTTOM_HEIGHT: i32 = PANELS.2;
+/// Runs kept for the list on the left, and projects or agent types offered in the form.
+pub const MOST_NEWS: usize = 40;
+pub const MOST_CHOICES: usize = 12;
 /// Width of the text on the reading sheet.
 pub const READING_WIDTH: i32 = 380;
 
@@ -253,11 +256,8 @@ pub fn draw(c: &mut Canvas, app: &App) -> Drawn {
         reading::draw(&mut ui, app, sheet, scene);
     }
     around_the_mouse(&mut ui, app, scene);
-    if let Some(tip) = ui.tip.take() {
-        explain(&mut ui, &tip, (w, h));
-    }
     let label = labels(app.lang);
-    if app.replay.is_some() && app.panel != Panel::Help {
+    if app.replay.is_some() && app.panel == Panel::None {
         note(&mut ui, label.replay, scene, scene.y + 4);
     }
     if app.is_new_here && app.panel == Panel::None && app.replay.is_none() {
@@ -267,9 +267,17 @@ pub fn draw(c: &mut Canvas, app: &App) -> Drawn {
         };
         note(&mut ui, text, scene, scene.y + 4);
     }
-    // At the top: the button that caused it is mostly at the bottom.
+    if let Some(tip) = ui.tip.take() {
+        explain(&mut ui, &tip, (w, h));
+    }
     if let Some((text, _)) = &app.notice {
-        note(&mut ui, text, scene, scene.y + 4);
+        // Near what was clicked, but not over it.
+        let y = match app.panel {
+            _ if app.reading.is_some() => scene.y + 4,
+            Panel::Task => scene.bottom() - 51,
+            _ => scene.bottom() - 21,
+        };
+        note(&mut ui, text, scene, y);
     }
     Drawn {
         hits: ui.hits,
@@ -290,12 +298,18 @@ fn note(ui: &mut Ui, text: &str, scene: Rect, y: i32) {
 
 /// Draws a tip next to the thing it explains, without covering it.
 fn explain(ui: &mut Ui, tip: &Tip, (w, h): (i32, i32)) {
-    let width = tip.lines.iter().map(|(line, _)| font::width(line)).max();
-    let (tw, th) = (width.unwrap_or(0) + 12, 11 * tip.lines.len() as i32 + 6);
+    let fitted = |line: &String| font::fit(line, w / 2);
+    let lines = tip.lines.iter().map(|(line, color)| (fitted(line), *color));
+    let lines: Vec<(String, Color)> = lines.collect();
+    let width = lines.iter().map(|(line, _)| font::width(line)).max();
+    let (tw, th) = (width.unwrap_or(0) + 12, 11 * lines.len() as i32 + 6);
     let a = tip.area;
     let in_side = a.x < SIDE_WIDTH && a.y >= TOP_HEIGHT && a.bottom() <= h - BOTTOM_HEIGHT;
     let (x, y) = if in_side {
         (SIDE_WIDTH + 2, a.y)
+    } else if a.y < TOP_HEIGHT {
+        // Not over the left column: it is needed all the time.
+        (a.x.max(SIDE_WIDTH + 2), a.bottom() + 3)
     } else if a.y < h / 2 {
         (a.x, a.bottom() + 3)
     } else {
@@ -307,46 +321,71 @@ fn explain(ui: &mut Ui, tip: &Tip, (w, h): (i32, i32)) {
     ui.c.rect(r.x + 2, r.y + 2, r.w, r.h, alpha(rgb(0), 90));
     ui.c.fill(r, ui.ink.border);
     ui.c.frame(r, ui.ink.shine);
-    for (n, (line, color)) in tip.lines.iter().enumerate() {
+    for (n, (line, color)) in lines.iter().enumerate() {
         ui.c.text(x + 6, y + 3 + 11 * n as i32, line, *color);
     }
 }
 
-/// Names the room under the mouse, and the trouble behind the monster.
+/// Names the room under the mouse, the sign over a head and the trouble behind the
+/// monster. The caption lies on the floor of the room, over nobody.
 fn around_the_mouse(ui: &mut Ui, app: &App, scene: Rect) {
     let house = app.scene();
     let Some((x, y)) = app.mouse.filter(|(x, y)| scene.contains(*x, *y)) else {
         return;
     };
-    let covered = ui.hits.iter().any(|h| h.area.contains(x, y));
-    if covered || app.actor_under(x, y).is_some() {
-        return;
-    }
-    let Some(place) = layout::place_at(x - house.x, y - house.y) else {
-        return;
-    };
     let label = labels(app.lang);
     let words = app.theme().words(app.lang);
-    let n = Place::ALL.iter().position(|p| *p == place);
-    let mut text = format!(
-        "{}: {}",
-        words.place(place),
-        label.places_do[n.unwrap_or(0)]
-    );
-    if let (Place::Fight, Some(a)) = (place, app.fighter()) {
-        let (guild, _) = app.view();
-        text = format!(
-            "{}: {}, {} {}",
-            label.tip_fight,
-            guild.project_of(a.intro.chat),
-            words.role(a.intro.role),
-            label.tip_fighter
-        );
+    let covered = ui.hits.iter().any(|h| h.area.contains(x, y));
+    let sign = app.sign_under(x, y).and_then(|id| app.guild.chats.get(&id));
+    if covered || (sign.is_none() && app.actor_under(x, y).is_some()) {
+        return;
     }
+    let (left, top) = (x - house.x, y - house.y);
+    let place = layout::place_at(left, top);
+    let text = match (sign, place) {
+        (Some(chat), _) => {
+            let what = match chat.state {
+                ChatState::Asking => label.sign_waits,
+                _ => label.sign_letter,
+            };
+            let title = chat_title(chat, app.lang);
+            format!("{what}: {title}. {}", way_in(app, chat))
+        }
+        (None, Some(Place::Fight)) if app.fighter().is_some() => {
+            let Some(a) = app.fighter() else { return };
+            let project = app.view().0.project_of(a.intro.chat);
+            let role = words.role(a.intro.role);
+            let is_on_it = label.tip_fighter;
+            format!("{}: {project}. {role} {is_on_it}", label.tip_fight)
+        }
+        (None, Some(place)) => {
+            let n = Place::ALL.iter().position(|p| *p == place);
+            let does = label.places_do[n.unwrap_or(0)];
+            format!("{}: {does}", words.place(place))
+        }
+        (None, None) => return,
+    };
     let text = font::fit(&text, house.w - 20);
     let w = font::width(&text) + 12;
-    let r = Rect::new(house.x + (house.w - w) / 2, house.bottom() - 14, w, 13);
+    let floor = layout::FLOORS.iter().rev().find(|feet| top <= **feet);
+    let floor = floor.copied().unwrap_or(layout::HEIGHT);
+    let r = Rect::new(
+        (x - w / 2).clamp(house.x + 2, (house.right() - w - 2).max(house.x + 2)),
+        house.y + (floor + 1).min(layout::HEIGHT - 13),
+        w,
+        13,
+    );
     ui.c.fill(r, ui.ink.border);
     ui.c.frame(r, ui.ink.shine);
     ui.c.text(r.x + 6, r.y + 1, &text, ui.ink.text);
+}
+
+/// What a click on this chat does: not every chat can be opened from here.
+pub fn way_in(app: &App, chat: &Chat) -> &'static str {
+    let label = labels(app.lang);
+    match chat.at.door {
+        Door::Background(_) => label.tip_terminal,
+        Door::Terminal => label.tip_foreign,
+        Door::App(_) | Door::Closed => label.tip_answer,
+    }
 }

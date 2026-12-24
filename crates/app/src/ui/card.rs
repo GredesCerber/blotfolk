@@ -197,6 +197,16 @@ fn worker(ui: &mut Ui, app: &App, a: &Agent, r: Rect) -> i32 {
     y
 }
 
+/// The button that leads to a chat; `None` when there is no way.
+pub fn open_label(label: &Labels, chat: &Chat) -> Option<&'static str> {
+    match chat.at.door {
+        _ if chat.state == ChatState::Closed => None,
+        Door::Terminal => None,
+        Door::Background(_) => Some(label.answer_in_terminal),
+        Door::App(_) | Door::Closed => Some(label.open_chat),
+    }
+}
+
 /// Why it ended like this, in a plain sentence.
 pub fn reason(label: &Labels, outcome: Outcome) -> &'static str {
     label.reasons[match outcome {
@@ -211,7 +221,17 @@ pub fn reason(label: &Labels, outcome: Outcome) -> &'static str {
 fn state(ui: &mut Ui, words: &Words, label: &Labels, a: &Agent, r: Rect, y: i32) -> i32 {
     let ink = ui.ink;
     match a.outcome() {
-        None => line(ui, r, y, label.now, words.action(a.action), ink.warn),
+        None => {
+            let mut y = line(ui, r, y, label.now, words.action(a.action), ink.warn);
+            if a.in_trouble {
+                for text in wrap(label.in_trouble, r.w - 16, 2) {
+                    ui.c.text(r.x + 8, y, &text, ink.bad);
+                    y += 11;
+                }
+                y += 2;
+            }
+            y
+        }
         Some(o) => {
             let (sign, _) = mark(Some(o));
             let color = if o.is_good() { ink.good } else { ink.bad };
@@ -317,13 +337,12 @@ fn lead(ui: &mut Ui, app: &App, chat: &Chat, r: Rect) -> i32 {
     }
     if app.replay.is_none() {
         let b = Rect::new(r.x + 8, y + 3, r.w - 16, 17);
-        let text = match chat.at.door {
-            Door::Background(_) => label.answer_in_terminal,
-            _ => label.open_chat,
-        };
-        if chat.state != ChatState::Closed {
+        if let Some(text) = open_label(label, chat) {
             ui.button(b, text, true, Command::OpenChat(chat.id));
             y += 20;
+        } else if chat.state != ChatState::Closed {
+            ui.c.text(b.x, y + 1, label.tip_foreign, ink.dim);
+            y += 12;
         }
         let b = Rect { y: y + 3, ..b };
         ui.button(b, label.read_last, false, Command::Read(Who::Chat(chat.id)));

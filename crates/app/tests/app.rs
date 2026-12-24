@@ -741,6 +741,149 @@ mod first_meeting {
     }
 
     #[test]
+    fn nothing_opens_unseen_under_the_reading_sheet() {
+        let mut show = Show::at(60, Lang::En);
+        for key in [Key::Board, Key::History, Key::Help, Key::NewTask] {
+            let agent = AgentId::of("demo-past-1");
+            let report = show.demo.said(Who::Agent(agent));
+            show.app.show_result(Who::Agent(agent), report);
+            show.draw();
+            show.key(key);
+            assert!(show.app.reading.is_none(), "{key:?}");
+            assert_ne!(show.app.panel, Panel::None);
+            show.key(Key::Escape);
+            assert_eq!(show.app.panel, Panel::None);
+        }
+    }
+
+    #[test]
+    fn a_click_beside_a_list_does_not_eat_the_next_escape() {
+        let mut show = Show::at(60, Lang::En);
+        show.key(Key::History);
+        let (dx, dy) = scene_corner();
+        show.click(dx + 240, dy + 5);
+        show.key(Key::Escape);
+        assert_eq!(show.app.panel, Panel::None);
+    }
+
+    #[test]
+    fn the_filter_comes_back_after_the_history_of_a_chat() {
+        let mut show = Show::at(60, Lang::En);
+        show.app.set_filter(Filter::Project("tea-shop".into()));
+        let chat = *show.app.guild.chats.keys().next().unwrap();
+        // The line "3 more" of a chat's card.
+        let team = Command::Team(chat);
+        show.app.act(team);
+        show.draw();
+        assert_eq!(show.app.filter, Filter::Chat(chat));
+        assert_eq!(show.app.panel, Panel::History);
+        show.key(Key::Escape);
+        assert_eq!(show.app.filter, Filter::Project("tea-shop".into()));
+    }
+
+    #[test]
+    fn a_longer_address_is_not_taken_for_a_shorter_one() {
+        let mut show = Show::at(60, Lang::En);
+        let who = Who::Agent(AgentId::of("demo-past-1"));
+        let pull = "https://github.com/ann/bakery/pull";
+        let text = format!("First {pull}/2\nthen {pull}/27");
+        show.app.show_result(who, Report::new(&text, ""));
+        show.draw();
+        for (n, y) in [(0, 0), (1, 11)] {
+            let places = show.app.places(&Command::Link(n));
+            let lines: Vec<i32> = places.iter().filter(|r| r.w > 300).map(|r| r.y).collect();
+            assert_eq!(lines.len(), 1, "link {n}");
+            let first = show.app.places(&Command::Link(0));
+            let top = first.iter().find(|r| r.w > 300).unwrap().y;
+            assert_eq!(lines[0], top + y);
+        }
+    }
+
+    #[test]
+    fn a_late_replay_does_not_close_the_form() {
+        let mut show = Show::at(30, Lang::En);
+        let agent = AgentId::of("demo-past-3");
+        show.app.loading = Some(agent);
+        show.key(Key::NewTask);
+        show.app.input(Input::Text("wake up".to_string()));
+        let events = show.demo.replay(agent);
+        show.app.play(agent, events);
+        assert!(show.app.is_typing() && show.app.replay.is_none());
+    }
+
+    #[test]
+    fn the_form_follows_the_project_on_the_left_but_not_against_a_choice() {
+        let mut show = Show::at(30, Lang::En);
+        let folder = |name: &str| Some(format!("C:\\demo\\{name}").into());
+        let see = |show: &mut Show, name: &str| {
+            show.app.set_filter(Filter::Project(name.into()));
+            show.key(Key::NewTask);
+        };
+        see(&mut show, "tea-shop");
+        assert_eq!(show.app.task.project, folder("tea-shop"));
+        show.app.input(Input::Text("a draft".to_string()));
+        show.key(Key::Escape);
+        see(&mut show, "pocket-zoo");
+        assert_eq!(show.app.task.project, folder("pocket-zoo"));
+        // Chosen by hand: opening the form again does not change it.
+        show.app
+            .act(Command::Project("C:\\demo\\moon-rover".into()));
+        show.key(Key::Escape);
+        see(&mut show, "pocket-zoo");
+        assert_eq!(show.app.task.project, folder("moon-rover"));
+    }
+
+    #[test]
+    fn an_unread_answer_comes_before_a_later_one() {
+        let door = Door::App("local_01234567-89ab-cdef-0123-456789abcdef".into());
+        let (mut show, chat) = waiting_show(door);
+        show.now += 1000;
+        let other = ChatId(78);
+        let title = EventKind::Chat {
+            chat: other,
+            project: "bakery".into(),
+            title: "Cakes".into(),
+        };
+        let events = [
+            Event::new(show.now, title),
+            state(chat, ChatState::Idle, show.now),
+            state(other, ChatState::Busy, show.now),
+            state(other, ChatState::Idle, show.now + 500),
+        ];
+        show.now += 600;
+        show.app.update(show.now, 0.1, &events);
+        show.draw();
+        let first = |show: &Show, id| !show.app.places(&Command::OpenChat(id)).is_empty();
+        assert!(first(&show, other) && !first(&show, chat), "the latest");
+        show.app.act(Command::Read(Who::Chat(other)));
+        show.key(Key::Escape);
+        assert!(first(&show, chat) && !first(&show, other), "the unread one");
+    }
+
+    #[test]
+    fn whoever_waits_is_seen_during_a_replay() {
+        let mut show = Show::at(40, Lang::En);
+        let waiting = show.app.first_waiting().expect("somebody waits").id;
+        show.watch(AgentId::of("demo-past-3"));
+        show.draw();
+        assert!(!show.app.places(&Command::OpenChat(waiting)).is_empty());
+    }
+
+    #[test]
+    fn a_demo_that_ran_for_hours_still_has_its_results() {
+        let mut show = Show::at(0, Lang::En);
+        for _ in 0..(5 * 60) {
+            show.now += 60_000;
+            let events = show.demo.poll(show.now);
+            show.app.update(show.now, 0.1, &events);
+        }
+        let ended = show.app.guild.agents.values().filter(|a| !a.is_working());
+        for a in ended {
+            assert!(!show.demo.said(Who::Agent(a.id)).text.is_empty());
+        }
+    }
+
+    #[test]
     fn every_panel_fits_in_both_languages_and_worlds() {
         for lang in [Lang::Ru, Lang::En] {
             let mut show = Show::at(60, lang);
