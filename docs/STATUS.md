@@ -64,15 +64,17 @@ replay (a past run)  ─┘          (state)  (actors)   └─ dnd   ──┘
 ### Measured on 2026-12-24 (release build, screen 2880x1620, window 1920x1080)
 | What | Value |
 | --- | --- |
-| exe | 3.1 MB, one file |
-| Window appears | about 0.23 s after the start, the keyboard focus stays where it was |
-| Memory | 25-32 MB working set |
-| CPU, empty house | 0.5-0.9 % of one core |
-| CPU, agents at work | about 4 % of one core |
+| exe | 3.4 MB, one file |
+| Window appears | 0.1-0.2 s after the start, the keyboard focus stays where it was |
+| Memory | 25 MB in an empty house, 32 MB with the real 13 chats, 28 MB in the demo; the same after 30 minutes |
+| CPU, empty house | about 1 % of one core |
+| CPU, real chats of a night, 30 minutes | 2-2.5 % of one core |
+| CPU, demo with about ten agents, 30 minutes | 5-7 % of one core |
 | CPU, minimised | under 0.5 % of one core |
-| Reading 24 hours of runs (223 agents, about 800 MB) | 2-3 s in the background |
+| Reading 24 hours of runs (about 230 agents) | 6 s in the background, three starts out of three |
+| Numbers against an independent count | 225 of 225 runs the same with the final code |
 | Last messages found | 133 of 160 agents, 19 of 19 chats; the other 27 are Workflow agents, which return data, not text |
-| Replay of 25 real finished runs | all end with the same tokens and outcome as the live reading |
+| Replay of 20 real finished runs | all end with the same tokens and outcome as the live reading |
 
 Pictures are drawn only when something changes: up to 30 times a second while somebody walks, 11 while people work, 4 when the house is empty, none when it is minimised.
 
@@ -125,6 +127,8 @@ Not new functions, but a smooth first look. What was done on 2026-12-24 from 05:
 3. **Newcomers.** Fresh agents played people who see the app for the first time, with nothing but pictures of the window (`crates/app/examples/walk.rs`): a friend at a 1366x768 laptop, a developer with many chats on a large screen, an English-speaking D&D player in a small window. What they stumbled over is fixed; the tests are in `first_meeting` of `crates/app/tests/app.rs`.
 4. **Small screens.** Only whole enlargements were used, so a 1366x768 laptop got a tiny window. Now the window is filled (`crates/app/src/fit.rs`).
 5. **The guild was put next to the office** and got surroundings as rich as the street of the office.
+
+Tried for real with the final code: a button in the app opened exactly this session in the Claude app, a click on the latest answer brought the other one back.
 
 An agent in a role is not a person: a real friend at the mouse will find more.
 
