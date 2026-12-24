@@ -127,7 +127,10 @@ fn card(ui: &mut Ui, app: &App, r: Rect, chat: &Chat) {
     };
     let end = ui.c.text(r.x + 8, r.y + 37, &time, ink.dim);
     if chat.state == ChatState::Idle && app.is_news(chat.id) {
-        ui.c.rect(end + 4, r.y + 41, 4, 4, ink.good);
+        let w = font::width(label.new_mark) + 6;
+        let badge = Rect::new(end + 4, r.y + 38, w, 10);
+        ui.c.soft_rect(badge, ink.good);
+        ui.c.text(badge.x + 3, badge.y - 1, label.new_mark, ink.border);
     }
     if chat.state == ChatState::Busy {
         let project = font::fit(&chat.project, r.right() - end - 12);

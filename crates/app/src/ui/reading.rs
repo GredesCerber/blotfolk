@@ -39,10 +39,14 @@ pub fn draw(ui: &mut Ui, app: &App, sheet: &Reading, scene: Rect) {
             Some(a) => {
                 chat = app.guild.chats.get(&a.intro.chat);
                 bad = a.outcome().filter(|o| !o.is_good());
-                (
-                    a.intro.task.to_string(),
-                    app.theme().words(app.lang).role(a.intro.role).to_string(),
-                )
+                let role = app.theme().words(app.lang).role(a.intro.role);
+                let project = app.guild.project_of(a.intro.chat);
+                let second = match bad {
+                    // The reason needs the room.
+                    Some(_) => role.to_string(),
+                    None => format!("{role}, {project}"),
+                };
+                (a.intro.task.to_string(), second)
             }
             None => Default::default(),
         },
@@ -56,7 +60,7 @@ pub fn draw(ui: &mut Ui, app: &App, sheet: &Reading, scene: Rect) {
     };
     ui.c.text(r.x + 10, r.y + 7, &font::fit(&title, r.w - 40), ink.text);
     let end =
-        ui.c.text(r.x + 10, r.y + 19, &font::fit(&second, 120), ink.dim);
+        ui.c.text(r.x + 10, r.y + 19, &font::fit(&second, 200), ink.dim);
     if let Some(outcome) = bad {
         // The text below is only as far as it got.
         let text = format!("{} {}", mark(bad).0, reason(label, outcome));

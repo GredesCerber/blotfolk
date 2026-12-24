@@ -132,8 +132,14 @@ pub fn draw(ui: &mut Ui, app: &App, scene: Rect) {
             x = c.text(x, r.y + 13, words.role(a.intro.role), ink.dim);
             let took = lasted(a.duration(app.now), app.lang);
             let tokens = short(a.tokens.headline(), app.lang);
+            // Where it matters most who spent it, the project is named; the mark tells the rest.
+            let by_size = matches!(app.only, Only::Longest | Only::Costly);
+            if by_size {
+                let project = app.guild.project_of(a.intro.chat);
+                x = c.text(x + 6, r.y + 13, &font::fit(&project, 70), ink.dim);
+            }
             let end = match a.outcome() {
-                Some(o) if !o.is_good() => {
+                Some(o) if !o.is_good() && !by_size => {
                     let word = font::fit(words.outcome(o), r.right() - x - 14);
                     x = c.text(x + 6, r.y + 13, &word, ink.bad);
                     took

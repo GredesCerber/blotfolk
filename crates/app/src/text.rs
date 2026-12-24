@@ -36,6 +36,7 @@ pub struct Labels {
     pub work_hint: &'static str,
     pub answered: &'static str,
     pub answered_hint: &'static str,
+    pub new_mark: &'static str,
     pub since: &'static str,
     pub read: &'static str,
     pub where_: &'static str,
@@ -47,6 +48,7 @@ pub struct Labels {
     pub of_tokens: &'static str,
     pub task_note: &'static str,
     pub send_task: &'static str,
+    pub sent_note: &'static str,
     pub write_first: &'static str,
     pub choose_project: &'static str,
     pub restore: &'static str,
@@ -63,6 +65,7 @@ pub struct Labels {
     pub in_terminal: &'static str,
     pub is_closed: &'static str,
     pub read_result: &'static str,
+    pub read_unfinished: &'static str,
     pub read_last: &'static str,
     pub fetching: &'static str,
     pub nothing_said: &'static str,
@@ -102,6 +105,7 @@ pub struct Labels {
     pub tip_done_role: &'static str,
     pub tip_next: &'static str,
     pub tip_answer: &'static str,
+    pub tip_only: &'static str,
     pub tip_waits: &'static str,
     pub tip_answered: &'static str,
     pub tip_terminal: &'static str,
@@ -161,6 +165,7 @@ static RU: Labels = Labels {
     work_hint: "сейчас, без вас",
     answered: "Ответили",
     answered_hint: "за сутки, можно читать",
+    new_mark: "новый",
     since: "с",
     read: "читать",
     where_: "Проект",
@@ -172,6 +177,7 @@ static RU: Labels = Labels {
     of_tokens: "токенов",
     task_note: "Откроется новый чат Claude, где этот текст уже вписан. Работа начнётся, когда вы нажмёте там Enter, и потратит лимиты подписки, как любой чат.",
     send_task: "Открыть в Claude",
+    sent_note: "Задание ждёт в Claude: нажмите там Enter",
     write_first: "Сначала напишите, что сделать",
     choose_project: "Сначала выберите проект",
     restore: "Вернуть прошлый текст",
@@ -188,6 +194,7 @@ static RU: Labels = Labels {
     in_terminal: "Этот чат открыт в своём терминале: перейдите туда",
     is_closed: "Этот чат закрыт. Откройте его в Claude из списка чатов",
     read_result: "Прочитать результат",
+    read_unfinished: "Прочитать, что успел",
     read_last: "Последний ответ",
     fetching: "Достаю из записей…",
     nothing_said: "Текста нет: агент вернул данные для другой программы или ничего не написал.",
@@ -227,6 +234,7 @@ static RU: Labels = Labels {
     tip_done_role: "сдано работ",
     tip_next: "осталось работ",
     tip_answer: "Щелчок откроет чат в Claude",
+    tip_only: "Щелчок оставит в доме только этот чат",
     tip_waits: "Эти чаты стоят, пока вы не ответите",
     tip_answered: "Чаты, которые закончили за сутки",
     tip_terminal: "Щелчок откроет его в терминале",
@@ -255,7 +263,7 @@ static RU: Labels = Labels {
     outcomes: [
         "готово",
         "ошибка",
-        "кончился лимит",
+        "лимит подписки",
         "остановлен",
         "вестей больше нет",
     ],
@@ -324,6 +332,7 @@ static EN: Labels = Labels {
     work_hint: "now, without you",
     answered: "Answered",
     answered_hint: "in 24 hours, ready to read",
+    new_mark: "new",
     since: "since",
     read: "read",
     where_: "Project",
@@ -335,6 +344,7 @@ static EN: Labels = Labels {
     of_tokens: "tokens",
     task_note: "A new Claude chat opens with this text filled in. Work starts when you press Enter there and counts toward your plan limits, like any chat.",
     send_task: "Open in Claude",
+    sent_note: "The task waits in Claude: press Enter there",
     write_first: "First write what to do",
     choose_project: "First choose a project",
     restore: "Restore the last text",
@@ -351,6 +361,7 @@ static EN: Labels = Labels {
     in_terminal: "This chat is open in its own terminal: please go there",
     is_closed: "This chat is closed. Open it in Claude from the list of chats",
     read_result: "Read the result",
+    read_unfinished: "Read how far it got",
     read_last: "Last reply",
     fetching: "Looking into the transcript…",
     nothing_said: "No text: the agent returned data for another program or wrote nothing.",
@@ -390,6 +401,7 @@ static EN: Labels = Labels {
     tip_done_role: "tasks done",
     tip_next: "tasks left",
     tip_answer: "Click to open the chat in Claude",
+    tip_only: "Click to see only this chat in the house",
     tip_waits: "These chats stand still until you answer",
     tip_answered: "Chats that finished in the last 24 hours",
     tip_terminal: "Click to open it in a terminal",
@@ -415,13 +427,7 @@ static EN: Labels = Labels {
         "watches a command",
         "turns in the work",
     ],
-    outcomes: [
-        "done",
-        "an error",
-        "out of limit",
-        "stopped",
-        "no more news",
-    ],
+    outcomes: ["done", "an error", "plan limit", "stopped", "no more news"],
     reasons: [
         "The work is done.",
         "Claude answered with an error and the helper could not go on.",
@@ -472,11 +478,11 @@ pub fn clock(ms: Millis) -> String {
     }
 }
 
-/// A long time in words: `42 м`, `1 ч 43 м`, `46 ч`.
+/// A long time in words: `42 мин`, `1 ч 43 мин`, `46 ч`.
 pub fn span(ms: Millis, lang: Lang) -> String {
     let (h, m) = match lang {
-        Lang::Ru => ("ч", "м"),
-        Lang::En => ("h", "m"),
+        Lang::Ru => ("ч", "мин"),
+        Lang::En => ("h", "min"),
     };
     let minutes = ms.max(0) / 60_000;
     match (minutes / 60, minutes % 60) {
@@ -574,8 +580,8 @@ mod tests {
         assert_eq!(clock(727_000), "12:07");
         assert_eq!(clock(5_047_000), "1:24:07");
         assert_eq!(clock(-5), "0:00");
-        assert_eq!(span(42 * 60_000, Lang::Ru), "42 м");
-        assert_eq!(span(103 * 60_000, Lang::En), "1 h 43 m");
+        assert_eq!(span(42 * 60_000, Lang::Ru), "42 мин");
+        assert_eq!(span(103 * 60_000, Lang::En), "1 h 43 min");
         assert_eq!(span(46 * 3_600_000 + 9, Lang::Ru), "46 ч");
         assert_eq!(lasted(45_900, Lang::Ru), "45 с");
         let count = |n| helpers(n, Lang::Ru);

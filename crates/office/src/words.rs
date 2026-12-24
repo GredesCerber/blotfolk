@@ -19,7 +19,7 @@ pub static RU: Words = Words {
     actions: [
         "думает",
         "читает",
-        "ищет в архиве",
+        "ищет по файлам",
         "ищет в интернете",
         "пишет",
         "запускает команду",
@@ -71,7 +71,7 @@ pub static EN: Words = Words {
     actions: [
         "thinks",
         "reads",
-        "digs through the archive",
+        "searches the files",
         "browses the web",
         "writes",
         "runs a command",

@@ -667,6 +667,60 @@ mod first_meeting {
     }
 
     #[test]
+    fn the_list_of_tasks_follows_the_choice_at_once() {
+        let mut show = Show::at(60, Lang::En);
+        let projects = |app: &App| -> Vec<_> {
+            let chats = app.latest().map(|a| a.intro.chat);
+            let mut names: Vec<_> = chats.map(|c| app.guild.project_of(c)).collect();
+            names.sort();
+            names.dedup();
+            names
+        };
+        assert!(projects(&show.app).len() > 1);
+        let row = show
+            .app
+            .places(&Command::Filter(Filter::Project("tea-shop".into())));
+        show.click(row[0].x + 9, row[0].y + 5);
+        assert_eq!(
+            projects(&show.app),
+            ["tea-shop".into()],
+            "the mouse is still there"
+        );
+        // A chat under its project: only it, and its card with the way to it.
+        let chat = show
+            .app
+            .projects()
+            .iter()
+            .find(|p| &*p.name == "tea-shop")
+            .unwrap()
+            .chats[0];
+        let row = show.app.places(&Command::Filter(Filter::Chat(chat)));
+        show.click(row[0].x + 9, row[0].y + 5);
+        assert_eq!(show.app.selected, Some(ActorId::Lead(chat)));
+        assert!(!show.app.places(&Command::OpenChat(chat)).is_empty());
+    }
+
+    #[test]
+    fn all_five_numbers_have_room() {
+        for lang in [Lang::Ru, Lang::En] {
+            let mut show = Show::at(60, lang);
+            let agents: Vec<AgentId> = show.app.guild.agents.keys().copied().collect();
+            let tokens = Tokens {
+                output: 88_800_000,
+                ..Tokens::default()
+            };
+            let used = |agent| Event::new(show.now, EventKind::Used { agent, tokens });
+            let events: Vec<Event> = agents.iter().take(1).map(|a| used(*a)).collect();
+            show.app.update(show.now, 0.1, &events);
+            for _ in 0..2 {
+                show.key(Key::World);
+                let last = show.app.places(&Command::Show(Only::Costly));
+                assert!(!last.is_empty(), "{lang:?} {}", show.app.world);
+            }
+        }
+    }
+
+    #[test]
     fn a_counter_leads_to_its_runs() {
         let mut show = Show::at(60, Lang::En);
         let place = show.app.places(&Command::Show(Only::Failed));

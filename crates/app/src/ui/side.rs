@@ -113,6 +113,13 @@ pub fn draw(ui: &mut Ui, app: &App, r: Rect) {
                 let title = font::fit(&chat_title(chat, app.lang), r.w - 14);
                 ui.c.text(r.x + 11, r.y + 1, &title, ui.ink.text);
             });
+            let seen = area.intersect(&list);
+            if !on && !seen.is_empty() {
+                ui.tip(seen, || {
+                    let only = labels(app.lang).tip_only;
+                    vec![chat_title(chat, app.lang), only.to_string()]
+                });
+            }
             y += CHAT_ROW;
         }
     }

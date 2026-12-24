@@ -284,8 +284,9 @@ pub struct App {
     started: Millis,
     /// Names of the projects in the order of the list.
     order: Vec<Arc<str>>,
-    /// The latest runs in the order of the list.
+    /// The latest runs in the order of the list, and the filter they passed.
     latest: Vec<AgentId>,
+    listed: Filter,
     /// When the mouse moved last.
     moved: Millis,
     /// The project in view when the form was opened last.
@@ -352,6 +353,7 @@ impl App {
             started: now,
             order: Vec::new(),
             latest: Vec::new(),
+            listed: Filter::All,
             moved: 0,
             form_view: None,
             task_lists: TaskLists::default(),
@@ -512,14 +514,18 @@ impl App {
         let touched = chats.filter(|c| c.seen >= lately || c.state == ChatState::Busy);
         let fresh: BTreeSet<Arc<str>> = touched.map(|c| c.project.clone()).collect();
         let over = self.mouse.is_some_and(|(x, _)| x < ui::SIDE_WIDTH);
-        if !over || self.now - self.moved > HELD {
+        let is_free = !over || self.now - self.moved > HELD;
+        if is_free {
             let mut rows = self.guild.projects(self.since());
             rows.sort_by_key(|p| (!fresh.contains(&p.name), p.name.clone()));
             self.order = rows.into_iter().map(|p| p.name).collect();
+        }
+        if is_free || self.listed != self.filter {
             let when = |a: &Agent| a.ended.map_or(a.started, |(at, _)| at);
             let mut last: Vec<&Agent> = self.guild.visible(&self.filter, self.since()).collect();
             last.sort_by_key(|a| (std::cmp::Reverse(when(a)), a.id));
             self.latest = last.iter().take(ui::MOST_NEWS).map(|a| a.id).collect();
+            self.listed = self.filter.clone();
         }
     }
 
@@ -743,7 +749,17 @@ impl App {
             Command::Filter(filter) => {
                 self.replay = None;
                 self.before_team = None;
+                let chat = match filter {
+                    Filter::Chat(id) => Some(ActorId::Lead(id)),
+                    _ => None,
+                };
                 self.set_filter(filter);
+                // The card of the chat has the way to it.
+                if chat.is_some() {
+                    self.panel = Panel::None;
+                    self.back = Panel::None;
+                    self.select(chat);
+                }
             }
             Command::Select(id) => self.select(Some(id)),
             Command::OpenChat(id) => {
@@ -917,6 +933,7 @@ impl App {
             self.sent = Some(std::mem::replace(&mut self.task, next));
             self.panel = Panel::None;
             self.back = Panel::None;
+            self.say(labels(self.lang).sent_note);
         }
     }
 

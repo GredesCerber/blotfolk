@@ -183,7 +183,11 @@ fn worker(ui: &mut Ui, app: &App, a: &Agent, r: Rect) -> i32 {
     y = log(ui, app, a, Rect::new(r.x, y, r.w, bottom - y), label);
     if buttons {
         let b = Rect::new(r.x + 8, y + 3, r.w - 16, 17);
-        ui.button(b, label.read_result, true, Command::Read(Who::Agent(a.id)));
+        let text = match a.outcome() {
+            Some(o) if !o.is_good() => label.read_unfinished,
+            _ => label.read_result,
+        };
+        ui.button(b, text, true, Command::Read(Who::Agent(a.id)));
         let b = Rect { y: b.y + 19, ..b };
         if app.loading == Some(a.id) {
             ui.button(b, label.loading, false, Command::Nothing);
@@ -297,7 +301,7 @@ fn log(ui: &mut Ui, app: &App, a: &Agent, r: Rect, label: &Labels) -> i32 {
         if *times > 1 {
             end = ui.c.text(end + 3, y, &format!("×{times}"), ui.ink.accent);
         }
-        let room = r.right() - 8 - end - 8;
+        let room = r.right() - 8 - end - 4;
         if room > 20 && deed.action != Action::Reporting {
             let tool = font::fit(&deed.tool, room);
             ui.c.text_right(r.right() - 8, y, &tool, ui.ink.dim);
