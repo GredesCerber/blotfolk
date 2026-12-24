@@ -11,6 +11,18 @@ Russian they are «Кляксики».
 Written in Rust. One exe, no installation, no browser inside, no network. This is an early
 prototype: it works, and it will change.
 
+## Install
+
+Download `blotfolk.exe` from the [latest release](https://github.com/GredesCerber/blotfolk/releases/latest)
+and start it. One file for 64-bit Windows 11, nothing else is needed. To have a look first:
+`blotfolk.exe --demo`.
+
+The exe is **not signed**, so Windows may warn about an unknown app ("More info", "Run anyway"), and with Smart
+App Control switched on it does not start at all. GitHub builds the file from the tag of the release,
+its SHA-256 is next to it, and files of a release cannot be replaced. Or [build it yourself](#build).
+
+To remove it, delete the exe and the folder `%LOCALAPPDATA%\Blotfolk`.
+
 ## Work from it
 
 - **Waiting for you.** Chats that need an answer or a permission are on top of the list and wave a
@@ -111,4 +123,4 @@ Made for Windows 11 and tried on one laptop so far. The layout of the code is in
 
 ## Licence
 
-[MIT](LICENSE)
+[MIT](LICENSE). The licences of the libraries inside the exe: `blotfolk --licenses`.

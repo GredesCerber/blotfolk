@@ -6,7 +6,7 @@ Updated: 2026-12-24 (Claude)
 
 **Goal:** one exe that shows real Claude Code subagents of this computer as pixel creatures with counters, in two worlds (office, D&D), plus a made-up `--demo`.
 
-**State:** the prototype works, and one can work from it (waiting chats, results, board, new task): real agents and the demo, both worlds, counters, filter, card, history, replay, legend, pictures and GIFs without a window; it remembers the world, the language, the place of the window and the levels. The code is public (`GredesCerber/blotfolk`, since 2026-12-24); there is no release with an exe.
+**State:** the prototype works, and one can work from it (waiting chats, results, board, new task): real agents and the demo, both worlds, counters, filter, card, history, replay, legend, pictures and GIFs without a window; it remembers the world, the language, the place of the window and the levels. The code is public (`GredesCerber/blotfolk`, since 2026-12-24); releases with a ready exe are built by GitHub, the first one is v0.1.0.
 
 ## Plan (prototype approved 2026-12-24, full plan waits)
 
@@ -121,7 +121,7 @@ The house stops being an aquarium: what needs the person is visible, one click a
 - 2026-12-24 - projects are a filter and banner colours, not separate rooms - rooms are places of actions.
 - 2026-12-24 - one small file of the app's own (the owner's yes) - `%LOCALAPPDATA%\Blotfolk\blotfolk.json`: the last world and language, the place of the window, good runs of every role by day. Not in the roaming folder: the window and the transcripts belong to this computer, and a roaming folder can lie on a network.
 - 2026-12-24 - a run counts for the day it began, by the first line of its transcript - Claude Code gives finished transcripts a new time weeks later (140 of 1004 here) and forks copy them; the first line stays the same. For every day the larger number of "seen now" and "remembered" wins, so nothing is counted twice and a level does not fall. Rejected: the highest level (stands still for weeks), a total with a date (counts resumed runs twice), a list of runs (grows for ever).
-- 2026-12-24 - releases are built by GitHub from the tag, first as a draft - everybody sees from which code the exe is, and a person tries that very file before it is public. The C runtime is linked in: without it the exe did not start on a Windows without Visual C++.
+- 2026-12-24 - releases are built by GitHub from the tag, first as a draft - everybody sees from which code the exe is, and a person tries that very file before it is public. Immutable releases are on (the owner's yes): files and tag of a published release cannot be changed any more. The C runtime is linked in: without it the exe did not start on a Windows without Visual C++.
 - 2026-12-24 - inner crates keep the prefix `guild-` - never published, and nobody sees them.
 - 2026-12-24 - "the day" is the last 24 hours - the work of the night is there in the morning.
 - 2026-12-24 - walkers pass behind desks and people - nobody covers a face or a bubble.
@@ -149,7 +149,7 @@ Checked on 2026-12-24 with the exe of d97c10a and the demo, without the owner's 
 - Plan: advisor, before the work, and again before the second pass. Code: four independent reviews (core, drawing, window; transcript reader; the workplace, for security; the second pass), and one check that their findings were really closed.
 
 ## Next steps
-1. The playbook gets an add-on `expansions/blotfolk` (made by the playbook's own chat): it downloads the exe of a fixed release, compares the SHA-256 and makes a shortcut. For it: release v0.1.0.
+1. The playbook gets an add-on `expansions/blotfolk` (made by the playbook's own chat): it downloads the exe of a fixed release, compares the SHA-256 and makes a shortcut. It uses release v0.1.0; a new version there means a new release here and a new checksum there.
 2. A real test by hand, a working day: a second monitor (with another scale, too), sleep and wake, whether the text of a new task really appears in Claude.
 3. The first real version: tasks started from the house, if answering permissions in a terminal is acceptable; the "To do" column.
 4. A covered window still draws at full rate: winit does not report it on Windows.
