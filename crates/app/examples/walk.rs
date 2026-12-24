@@ -13,17 +13,17 @@ use std::fs;
 use std::path::Path;
 use std::process::ExitCode;
 
-use agent_guild::app::{App, Edit, Input, Key, Mode, Request};
-use agent_guild::demo::{Demo, PICTURE_TIME};
-use agent_guild::edit::Move;
-use agent_guild::feed::Order;
-use agent_guild::fit::Fit;
-use agent_guild::open::Target;
 use guild_core::event::{Door, Event, EventKind, Millis, Whereabouts};
 use guild_gfx::Canvas;
 use guild_gfx::canvas::rgb;
 use guild_gfx::export::save_png;
 use guild_kit::Lang;
+use klyaksiki::app::{App, Edit, Input, Key, Mode, Request};
+use klyaksiki::demo::{Demo, PICTURE_TIME};
+use klyaksiki::edit::Move;
+use klyaksiki::feed::Order;
+use klyaksiki::fit::Fit;
+use klyaksiki::open::Target;
 
 struct Walk {
     app: App,

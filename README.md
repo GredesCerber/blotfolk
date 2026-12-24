@@ -1,11 +1,10 @@
-# Agent Guild
-
-*(working name)*
+# Кляксики · Klyaksiki
 
 **Watch your Claude Code subagents work.** Every subagent on this computer becomes a small
 pixel creature: it comes in through the door, goes to the library to read, to the forge to run
 commands, to a desk to write, brings the result to its chat and goes home. Two worlds, one
-button: an **office** and a **D&D guild hall**.
+button: an **office** and a **D&D guild hall**. *Klyaksiki* is Russian for little ink blots, which is
+what the creatures are.
 
 ![The office turns into the guild hall](docs/images/both-worlds.gif)
 
@@ -40,8 +39,8 @@ prototype: it works, and it will change.
 - **A card** for everybody you click: role, task, model, time, tokens, last actions, and in plain
   words why a run did not end well.
 - **History of the last 24 hours** and a **replay** of any finished run, like a recording.
-- **Levels.** Roles gain experience with every finished run whose transcript is still there
-  (Claude Code deletes old ones, so a level can fall).
+- **Levels.** Roles gain experience with every run that ended well. Claude Code deletes old
+  transcripts; the app remembers how many there were, so a level does not fall.
 - **A legend** behind the `?` button explains every sign; pointing at a room names it.
 
 | A card | The day | The legend |
@@ -53,10 +52,10 @@ All pictures show made-up agents (`--demo`).
 ## Use
 
 ```
-agent-guild                 your agents, live
-agent-guild --demo          made-up agents, to have a look
-agent-guild --world dnd     start in the guild hall
-agent-guild --help          everything else, also pictures and GIFs without a window
+klyaksiki                 your agents, live
+klyaksiki --demo          made-up agents, to have a look
+klyaksiki --world dnd     start in the guild hall
+klyaksiki --help          everything else, also pictures and GIFs without a window
 ```
 
 Keys: `W` goes to the chat that waits for you, `B` board, `N` new task, `Tab` switches the world, `H` history, `L` language (Russian / English), `Esc` goes back,
@@ -65,8 +64,12 @@ Keys: `W` goes to the chat that waits for you, `B` board, `N` new task, `Tab` sw
 ## Privacy and safety
 
 - **It watches by reading.** `~/.claude/projects` (transcripts) and `~/.claude/sessions` (which
-  chats are open). It never changes them, Claude's settings or hooks, and writes no files of its
-  own, except the pictures you ask for with `--shot` and `--gif`.
+  chats are open). It never changes them, Claude's settings or hooks.
+- **It writes one small file of its own**, `%LOCALAPPDATA%\Klyaksiki\klyaksiki.json`: the last world
+  and language, the place of the window, and how many runs of each role ended well on each day.
+  Numbers only, no names of projects or chats. Delete it any time; with `--demo` it is not touched.
+  A damaged file is kept next to it as `klyaksiki.json.damaged`. The only other files are the
+  pictures you ask for with `--shot` and `--gif`.
 - **What it shows by itself:** names of projects and chats, roles, short task names, kinds of
   actions, models, times and token counts. Texts of prompts, commands and files are never shown.
 - **One text on request:** `Read the result` takes the last message of that agent or chat from the
@@ -82,7 +85,7 @@ Keys: `W` goes to the chat that waits for you, `B` board, `N` new task, `Tab` sw
 Rust is pinned in `rust-toolchain.toml`.
 
 ```
-cargo build --release             # target/release/agent-guild.exe
+cargo build --release             # target/release/klyaksiki.exe
 pwsh -File scripts/check.ps1      # format, lint, tests
 pwsh -File scripts/pictures.ps1   # redraw the pictures above
 ```

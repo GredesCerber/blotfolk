@@ -1,11 +1,11 @@
 //! Plays today's finished runs of this computer to their end without a window and prints
 //! numbers only: `replay_check [how many]`.
 
-use agent_guild::app::{App, Mode};
-use agent_guild::feed;
 use guild_core::event::EventKind;
 use guild_core::model::Filter;
 use guild_kit::Lang;
+use klyaksiki::app::{App, Mode};
+use klyaksiki::feed;
 
 fn main() {
     let most = std::env::args()

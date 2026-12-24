@@ -25,6 +25,7 @@ use crate::feed::{self, Feed, Message};
 use crate::fit::{self, Fit, Place};
 use crate::keeper::Keeper;
 use crate::memory::{self, Memory};
+use crate::text::labels;
 
 /// Until the first records are read people appear at their places instead of walking in,
 /// but not longer than this.
@@ -94,6 +95,8 @@ struct Screen {
     mouse: PhysicalPosition<f64>,
     /// It has to be maximised as soon as it is shown.
     is_maximized: bool,
+    /// The language of the title.
+    titled: Lang,
 }
 
 struct Host {
@@ -156,7 +159,7 @@ impl Host {
             PhysicalSize::new(p.width, p.height)
         });
         let mut attributes = Window::default_attributes()
-            .with_title("Agent Guild")
+            .with_title(labels(self.app.lang).name)
             .with_inner_size(size)
             .with_min_inner_size(PhysicalSize::new(MIN_SIZE.0 as u32, MIN_SIZE.1 as u32))
             .with_window_icon(icon(&self.app))
@@ -189,6 +192,7 @@ impl Host {
             size,
             mouse: PhysicalPosition::default(),
             is_maximized: last.is_some_and(|p| p.is_maximized),
+            titled: self.app.lang,
         })
     }
 
@@ -300,6 +304,10 @@ impl Screen {
         ) else {
             return Ok(());
         };
+        if self.titled != app.lang {
+            self.titled = app.lang;
+            self.window.set_title(labels(app.lang).name);
+        }
         app.render(&mut self.canvas);
         let changed = match &self.shown {
             Some(shown) => changed_bands(shown, &self.canvas),

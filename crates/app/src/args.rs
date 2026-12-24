@@ -8,9 +8,9 @@ use guild_kit::Lang;
 pub const WORLDS: [&str; 2] = ["office", "dnd"];
 
 pub const HELP: &str = "\
-agent-guild: watch Claude Code subagents work
+klyaksiki: watch Claude Code subagents work
 
-USAGE: agent-guild [OPTIONS]
+USAGE: klyaksiki [OPTIONS]
 
   --demo               made-up agents instead of this computer's
   --world <name>       office or dnd; the one seen last by default
@@ -142,7 +142,7 @@ pub fn parse(list: impl IntoIterator<Item = String>) -> Result<Parsed, String> {
             "-h" | "--help" => return Ok(Parsed::Say(HELP.to_string())),
             "-V" | "--version" => {
                 return Ok(Parsed::Say(format!(
-                    "agent-guild {}",
+                    "klyaksiki {}",
                     env!("CARGO_PKG_VERSION")
                 )));
             }

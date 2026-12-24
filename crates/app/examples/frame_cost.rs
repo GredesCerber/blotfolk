@@ -2,10 +2,10 @@
 
 use std::time::{Duration, Instant};
 
-use agent_guild::app::{App, Mode};
-use agent_guild::demo::{Demo, PICTURE_TIME};
 use guild_gfx::Canvas;
 use guild_kit::Lang;
+use klyaksiki::app::{App, Mode};
+use klyaksiki::demo::{Demo, PICTURE_TIME};
 
 fn main() {
     let world = usize::from(std::env::args().nth(1).as_deref() == Some("dnd"));

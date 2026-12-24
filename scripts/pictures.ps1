@@ -1,7 +1,7 @@
 # Redraws the pictures of the README from the made-up demo. Needs a release build.
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot -Parent)
-$exe = 'target/release/agent-guild.exe'
+$exe = 'target/release/klyaksiki.exe'
 $out = 'docs/images'
 New-Item -ItemType Directory -Force $out | Out-Null
 $jobs = @(

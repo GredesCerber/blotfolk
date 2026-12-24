@@ -1,4 +1,4 @@
-# agent-guild (working name)
+# Klyaksiki («Кляксики»)
 
 A native Windows desktop app in Rust that shows Claude Code subagents as small pixel
 creatures living in a world: an office or a D&D guild hall, switched with one button.
@@ -11,6 +11,10 @@ Current goal, plan, decisions and next steps: [docs/STATUS.md](docs/STATUS.md). 
 
 - **Watching is read only.** The app reads `~/.claude/projects` and `~/.claude/sessions/*.json`. It
   never writes there, never changes Claude settings or hooks, never opens the `*.key` files.
+- **One file of its own,** only through `crates/app/src/memory.rs`: `%LOCALAPPDATA%\Klyaksiki\klyaksiki.json`,
+  numbers and names of roles, never names of projects or chats. Not with `--demo` or `--home`. A file
+  of a later version is never changed, a damaged one is set aside. A new field needs no new version;
+  a changed meaning does.
 - **Acting only on a click of the person,** and only through `crates/app/src/open.rs`: the two
   `claude://` forms built there, `https://` pages, files shown in Explorer, `claude attach <id>`
   in a terminal of its own for a background session. Never start, stop or
@@ -49,7 +53,8 @@ claude (transcripts -> events)     -> core
 | `crates/app/src/app.rs`, `ui/` | State of the window, input, panels; works without a window |
 | `crates/app/src/open.rs`, `report.rs` | Everything that leaves the window; the last message made readable |
 | `crates/app/src/host.rs` | The window (winit + softbuffer), frame pacing |
-| `crates/app/src/demo.rs` | The made-up story of `--demo` |
+| `crates/app/src/memory.rs`, `keeper.rs` | What is remembered between starts; when it is written |
+| `crates/app/src/demo/` | The made-up story of `--demo` |
 | `docs/STYLE.md` | Style guide for all drawings |
 
 ## Build and test
@@ -72,6 +77,9 @@ cargo run --release -- --demo --world dnd --shot out.png   # draw to a file, no 
 
 ## Conventions
 
+- The program, its package and the window are called Klyaksiki / «Кляксики». The inner crates keep
+  the prefix `guild-`: they are never published. The repository folder on the owner's laptop is
+  still `agent-guild`.
 - Code, comments, commits in English (Conventional Commits). The interface has Russian and
   English; add both strings when adding UI text.
 - The transcript format is internal to Claude Code and may change: parsing is tolerant,

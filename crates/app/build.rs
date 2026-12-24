@@ -7,8 +7,8 @@ fn main() {
         let mut resource = winresource::WindowsResource::new();
         resource
             .set_icon("assets/icon.ico")
-            .set("ProductName", "Agent Guild")
-            .set("FileDescription", "Agent Guild");
+            .set("ProductName", "Klyaksiki")
+            .set("FileDescription", "Klyaksiki");
         if let Err(problem) = resource.compile() {
             // The app works without an icon; a missing resource compiler is no reason to stop.
             println!("cargo:warning=no icon in the exe: {problem}");

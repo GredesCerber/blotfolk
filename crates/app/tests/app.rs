@@ -1,18 +1,18 @@
 //! The whole app without a window: clicks, panels, replay, both worlds.
 
-use agent_guild::app::{App, Edit, Input, Key, MIN_SIZE, Mode, Only, Pace, Request};
-use agent_guild::args::Panel;
-use agent_guild::demo::{Demo, LOOP, PICTURE_TIME};
-use agent_guild::feed::Order;
-use agent_guild::open::Target;
-use agent_guild::report::Report;
-use agent_guild::ui::Command;
 use guild_claude::Who;
 use guild_core::event::*;
 use guild_core::model::Filter;
 use guild_core::stage::ActorId;
 use guild_gfx::Canvas;
 use guild_kit::Lang;
+use klyaksiki::app::{App, Edit, Input, Key, MIN_SIZE, Mode, Only, Pace, Request};
+use klyaksiki::args::Panel;
+use klyaksiki::demo::{Demo, LOOP, PICTURE_TIME};
+use klyaksiki::feed::Order;
+use klyaksiki::open::Target;
+use klyaksiki::report::Report;
+use klyaksiki::ui::Command;
 
 struct Show {
     app: App,
@@ -133,7 +133,7 @@ fn a_click_on_an_actor_opens_its_card() {
 }
 
 fn scene_corner() -> (i32, i32) {
-    let area = agent_guild::ui::scene_area(MIN_SIZE.0, MIN_SIZE.1);
+    let area = klyaksiki::ui::scene_area(MIN_SIZE.0, MIN_SIZE.1);
     (
         area.x + (area.w - guild_core::layout::WIDTH) / 2,
         area.y + (area.h - guild_core::layout::HEIGHT) / 2,
