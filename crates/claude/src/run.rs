@@ -10,7 +10,7 @@ use guild_core::event::{
 use crate::activity::Last;
 use crate::feed::{Feed, Source, Stamp};
 use crate::journal::Note;
-use crate::line::{self, Row};
+use crate::line::{self, Line, Row};
 use crate::meta::Meta;
 use crate::names::Names;
 use crate::track::{Signs, Track, verdict};
@@ -30,7 +30,8 @@ const PEEK: u64 = 64 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
-    /// Ended before the watched period. `Some`: counted as experience of a role on a day.
+    /// Ended before the watched period. `Some`: counted as a run of a role that began on
+    /// this day.
     Old(Option<(Day, Role)>),
     /// To be read and watched.
     Open,
@@ -240,6 +241,22 @@ impl Run {
                 0
             }
         }
+    }
+
+    /// When it began, by the first line that has a time. The time of the file says nothing:
+    /// Claude Code touches files of finished runs weeks later, and a copy is always young.
+    pub fn began(&self, feed: &mut Feed) -> Millis {
+        let mut first = None;
+        let take = |raw: &[u8]| {
+            // The same line as for a run that is read from its beginning.
+            let line = line::parse(raw).filter(Line::is_of_the_run);
+            first = line.and_then(|line| line.at);
+            first.is_none()
+        };
+        let mut source = Source::new(self.source.path.clone());
+        // One that cannot be read is judged by its time after all.
+        drop(feed.pump(&mut source, PEEK, line::useless, take));
+        first.unwrap_or_else(|| self.file_time(Millis::MAX))
     }
 
     /// What the last lines of the transcript say, without reading the rest.

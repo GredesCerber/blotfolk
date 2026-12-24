@@ -13,8 +13,8 @@ Current goal, plan, decisions and next steps: [docs/STATUS.md](docs/STATUS.md). 
   never writes there, never changes Claude settings or hooks, never opens the `*.key` files.
 - **One file of its own,** only through `crates/app/src/memory.rs`: `%LOCALAPPDATA%\Klyaksiki\klyaksiki.json`,
   numbers and names of roles, never names of projects or chats. Not with `--demo` or `--home`. A file
-  of a later version is never changed, a damaged one is set aside. A new field needs no new version;
-  a changed meaning does.
+  of a later version is never changed, a damaged one is set aside. Any new field, role, world or
+  language in it needs a new version: an older exe drops what it does not know.
 - **Acting only on a click of the person,** and only through `crates/app/src/open.rs`: the two
   `claude://` forms built there, `https://` pages, files shown in Explorer, `claude attach <id>`
   in a terminal of its own for a background session. Never start, stop or

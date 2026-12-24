@@ -339,8 +339,8 @@ pub enum EventKind {
         agent: AgentId,
         outcome: Outcome,
     },
-    /// So many good runs of a role ended on this day, before the watched period. The
-    /// base of its level.
+    /// So many good runs of a role that began on this day ended before the watched
+    /// period. They are not told one by one.
     Veteran {
         role: Role,
         day: Day,

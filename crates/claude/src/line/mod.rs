@@ -20,6 +20,13 @@ pub struct Line<'a> {
     pub row: Row<'a>,
 }
 
+impl Line<'_> {
+    /// Not a note of Claude Code about something else.
+    pub fn is_of_the_run(&self) -> bool {
+        !matches!(self.row, Row::Other | Row::Title { .. })
+    }
+}
+
 #[derive(Debug)]
 pub enum Row<'a> {
     /// A request to the model is in flight.

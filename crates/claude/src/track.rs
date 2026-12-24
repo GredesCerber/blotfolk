@@ -92,7 +92,7 @@ impl Track {
         if self.project.is_none() && !line.cwd.is_empty() {
             self.project = Some(names.get(project(&line.cwd)));
         }
-        if matches!(line.row, Row::Other | Row::Title { .. }) {
+        if !line.is_of_the_run() {
             return;
         }
         let at = line.at.unwrap_or(self.last_at).max(self.last_at);

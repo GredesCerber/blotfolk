@@ -5,7 +5,7 @@ use std::num::NonZeroU32;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use guild_core::event::{Event, EventKind, day_of};
+use guild_core::event::Role;
 use guild_gfx::Canvas;
 use guild_gfx::canvas::Rect;
 use guild_kit::Lang;
@@ -15,6 +15,7 @@ use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, KeyEvent, Modifiers, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, OwnedDisplayHandle};
 use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
+use winit::monitor::MonitorHandle;
 use winit::window::{CursorIcon, Fullscreen, Icon, Theme, Window, WindowId};
 
 use crate::app::{App, Edit, Input, Key, MIN_SIZE, Mode, Pace, Request};
@@ -24,7 +25,7 @@ use crate::edit::Move;
 use crate::feed::{self, Feed, Message};
 use crate::fit::{self, Fit, Place};
 use crate::keeper::Keeper;
-use crate::memory::{self, Memory};
+use crate::memory::{self, Memory, Trouble};
 use crate::text::labels;
 
 /// Until the first records are read people appear at their places instead of walking in,
@@ -41,26 +42,34 @@ pub fn run(args: &Args, system: Lang) -> Result<(), String> {
     let mode = if args.demo { Mode::Demo } else { Mode::Live };
     // Made-up agents and somebody else's records leave no traces in the person's levels.
     let is_own = !args.demo && args.home.is_none();
-    let opened = memory::folder().filter(|_| is_own);
-    let opened = opened.map(|folder| Memory::open(&folder, day_of(now)));
+    let home = args.home.clone().or_else(guild_claude::default_home);
+    let opened = if is_own { memory::folder() } else { None };
+    let opened = opened.map(|folder| Memory::open(&folder));
     let kept = opened.as_ref().map(|(_, kept, _)| kept);
     let world = args.world.or(kept.and_then(|k| k.world)).unwrap_or(0);
     let lang = args.lang.or(kept.and_then(|k| k.lang)).unwrap_or(system);
     let mut app = App::new(mode, world, lang, now, feed::local_offset());
     app.is_new_here = true;
+    if is_own && opened.is_none() {
+        app.forgets(Trouble::NoAccess);
+    }
+    // The levels are those of the usual folder of Claude Code, not of a second account.
+    let has_levels = is_own && home.as_deref().is_some_and(guild_claude::is_usual);
     let keeper = opened.map(|(memory, kept, trouble)| {
-        app.guild.remember(&kept.past);
+        if has_levels {
+            app.guild.experience.remember(&kept.past);
+        }
         if let Some(trouble) = trouble {
             app.forgets(trouble);
         }
         Keeper::new(memory, kept, (world, lang), trouble)
     });
+    let counted = has_levels.then(|| app.guild.experience.total());
     let feed = if args.demo {
         let demo = Demo::new(now, lang);
         app.begin(&demo.past());
         Some(Feed::demo(demo))
     } else {
-        let home = args.home.clone().or_else(guild_claude::default_home);
         app.no_home = !home.as_ref().is_some_and(|h| h.join("projects").is_dir());
         home.map(|home| Feed::live(home, app.since()))
     };
@@ -70,6 +79,7 @@ pub fn run(args: &Args, system: Lang) -> Result<(), String> {
         app,
         feed,
         keeper,
+        counted,
         is_moved: false,
         context,
         screen: None,
@@ -104,6 +114,8 @@ struct Host {
     feed: Option<Feed>,
     /// `None`: nothing is remembered, as in the demo.
     keeper: Option<Keeper>,
+    /// The good runs that were written down last. `None`: they are not remembered.
+    counted: Option<[u32; Role::ALL.len()]>,
     /// The window was moved or resized since its place was looked at.
     is_moved: bool,
     context: Context<OwnedDisplayHandle>,
@@ -139,6 +151,20 @@ fn icon(app: &App) -> Option<Icon> {
     Icon::from_rgba(bytes, large.width() as u32, large.height() as u32).ok()
 }
 
+fn screen_of(monitor: &MonitorHandle) -> Rect {
+    let (at, size) = (monitor.position(), monitor.size());
+    Rect::new(at.x, at.y, size.width as i32, size.height as i32)
+}
+
+/// On its way to a screen with another scale the system resizes a window. The place that is
+/// remembered is in pixels, so it would shrink or grow with every start.
+fn keep_size(window: &Window, size: PhysicalSize<u32>) {
+    if window.inner_size() != size {
+        // On Windows it takes effect at once.
+        let _ = window.request_inner_size(size);
+    }
+}
+
 impl Host {
     fn open(&mut self, events: &ActiveEventLoop) -> Result<Screen, String> {
         let monitor = events
@@ -146,13 +172,7 @@ impl Host {
             .or_else(|| events.available_monitors().next());
         let screen: (u32, u32) = monitor.as_ref().map_or((1920, 1080), |m| m.size().into());
         let (w, h) = fit::first_size(screen.0, screen.1);
-        let screens: Vec<Rect> = events
-            .available_monitors()
-            .map(|m| {
-                let (at, size) = (m.position(), m.size());
-                Rect::new(at.x, at.y, size.width as i32, size.height as i32)
-            })
-            .collect();
+        let screens: Vec<Rect> = events.available_monitors().map(|m| screen_of(&m)).collect();
         let last = self.keeper.as_ref().and_then(Keeper::window);
         let last = last.and_then(|place| fit::reachable(place, &screens));
         let size: PhysicalSize<u32> = last.map_or(PhysicalSize::new(w, h), |p| {
@@ -180,6 +200,7 @@ impl Host {
             .create_window(attributes)
             .map_err(|e| e.to_string())?;
         let window = Rc::new(window);
+        keep_size(&window, size);
         let surface = Surface::new(&self.context, window.clone()).map_err(|e| e.to_string())?;
         let size = window.inner_size();
         let fit = Fit::new(size.width, size.height);
@@ -209,8 +230,13 @@ impl Host {
         }
         let before = keeper.window();
         if window.is_maximized() {
-            // It returns to the place it had before.
+            // It returns to the place it had before, but on the screen it is on now.
             if let Some(place) = before {
+                let screen = window.current_monitor().map(|m| screen_of(&m));
+                let place = match screen {
+                    Some(s) if fit::reachable(place, &[s]).is_none() => fit::moved_to(place, &s),
+                    _ => place,
+                };
                 keeper.place(Place {
                     is_maximized: true,
                     ..place
@@ -249,8 +275,6 @@ impl Host {
                 Message::Said(who, report) => self.app.read(who, report),
             }
         }
-        let is_counted = |e: &Event| matches!(e.kind, EventKind::Veteran { .. });
-        let has_past = fresh.iter().any(is_counted);
         if !self.settled && !fresh.is_empty() {
             self.app.begin(&fresh);
             fresh.clear();
@@ -259,10 +283,14 @@ impl Host {
         self.app.update(now, dt, &fresh);
         if let Some(keeper) = &mut self.keeper {
             keeper.look((self.app.world, self.app.lang), instant);
-            if has_past {
-                keeper.count(self.app.guild.past(), instant);
+            let all = &self.app.guild.experience;
+            if let Some(counted) = &mut self.counted
+                && *counted != all.total()
+            {
+                *counted = all.total();
+                keeper.count(all.past(), instant);
             }
-            if let Some(trouble) = keeper.tick(instant, day_of(now)) {
+            if let Some(trouble) = keeper.tick(instant) {
                 self.app.forgets(trouble);
             }
         }
@@ -456,12 +484,16 @@ impl ApplicationHandler for Host {
                 self.screen = Some(screen);
                 // The first picture is ready before the window appears.
                 self.frame();
+                let size = window.inner_size();
                 window.set_visible(true);
+                keep_size(&window, size);
                 // The place to return to, before it is maximised.
                 self.look_at_place();
                 if let Some(screen) = &mut self.screen {
                     screen.shown = None;
                     if screen.is_maximized {
+                        // The system gives the keyboard to a maximised window, if it was the
+                        // person who started the app.
                         window.set_maximized(true);
                     }
                 }
@@ -563,7 +595,7 @@ impl ApplicationHandler for Host {
         if let Some(keeper) = &mut self.keeper {
             // The window is gone: there is nobody to tell.
             keeper.look((self.app.world, self.app.lang), Instant::now());
-            keeper.save(Instant::now(), day_of(feed::now()));
+            keeper.save(Instant::now());
         }
     }
 

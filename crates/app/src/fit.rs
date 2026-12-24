@@ -74,13 +74,26 @@ pub fn reachable(place: Place, screens: &[Rect]) -> Option<Place> {
         let seen = (x + i64::from(place.width)).min(right) - x.max(left);
         seen >= HANDLE.0 && y >= i64::from(s.y) && y + HANDLE.1 <= i64::from(s.bottom())
     };
-    let screen = screens.iter().find(on)?;
+    Some(limited(place, screens.iter().find(on)?))
+}
+
+/// The same window on another screen, in the middle of it.
+pub fn moved_to(place: Place, screen: &Rect) -> Place {
+    let place = limited(place, screen);
+    Place {
+        x: screen.x + (screen.w - place.width as i32).max(0) / 2,
+        y: screen.y + (screen.h - place.height as i32).max(0) / 2,
+        ..place
+    }
+}
+
+fn limited(place: Place, screen: &Rect) -> Place {
     let fit = |n: u32, min: i32, max: i32| n.clamp(min as u32, max.max(min) as u32);
-    Some(Place {
+    Place {
         width: fit(place.width, MIN_SIZE.0, screen.w),
         height: fit(place.height, MIN_SIZE.1, screen.h),
         ..place
-    })
+    }
 }
 
 fn cells(count: usize, scale: f64, limit: i32) -> Vec<Cell> {
@@ -257,6 +270,10 @@ mod tests {
         assert_eq!(reachable(at(-32_000, -32_000, 160, 28), &one), None);
         assert_eq!(reachable(at(i32::MAX, i32::MAX, u32::MAX, 1), &one), None);
         assert_eq!(reachable(good, &[]), None);
+        // Maximised on the other screen: that is where it has to open again.
+        let there = moved_to(good, &two[1]);
+        assert_eq!(there, at(-1366 + 43, 224, 1280, 720));
+        assert_eq!(reachable(there, &two[1..]), Some(there));
         let odd = reachable(at(0, 0, 1, u32::MAX), &one);
         assert_eq!(odd, None, "nothing to take it by");
         let odd = reachable(at(0, 0, 200, u32::MAX), &one);

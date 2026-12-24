@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use guild_core::event::{AgentId, ChatId, ChatState, Event, EventKind, Millis, Role, day_of};
-use guild_core::model::Past;
+use guild_core::event::{AgentId, ChatId, ChatState, Day, Event, EventKind, Millis, Role, day_of};
+use guild_core::experience::Past;
 
 use crate::chat::Chat;
 use crate::feed::{CHUNK, Feed, Stamp};
@@ -17,8 +17,9 @@ use crate::run::{Around, Run, Stage};
 use crate::sessions::Sessions;
 use crate::tree::{Found, Tree};
 
-/// Metas of old runs read in one round, so that live agents show up at once.
-const METAS_AT_ONCE: usize = 200;
+/// Old runs counted in one round. Opening a file that a virus scanner has not seen lately
+/// takes long, and live agents must not wait for all of them.
+const OLD_AT_ONCE: usize = 10;
 /// A guess for the backlog.
 const META_SIZE: u64 = 1024;
 const MINUTE: Millis = 60_000;
@@ -211,12 +212,8 @@ impl Reader {
                 run.stage = Stage::Old(None);
                 if let Some(runs) = self.veterans.get_mut(&day) {
                     runs[role.index()] = runs[role.index()].saturating_sub(1);
-                    if self.uncounted.is_none() {
-                        let runs = runs[role.index()];
-                        let gone_on = EventKind::Veteran { role, day, runs };
-                        out.push(Event::new(self.since, gone_on));
-                    }
                 }
+                self.tell_veterans(day, role, out);
             }
             if same {
                 self.watch(id, found.stamp);
@@ -272,12 +269,13 @@ impl Reader {
         }
     }
 
-    /// Experience from before the watched period, a part of the metas in each round.
+    /// Experience from before the watched period, some of the old runs in each round.
     fn count_old(&mut self, out: &mut Vec<Event>) {
         let Some(uncounted) = &mut self.uncounted else {
             return;
         };
-        let rest = uncounted.len().saturating_sub(METAS_AT_ONCE);
+        let rest = uncounted.len().saturating_sub(OLD_AT_ONCE);
+        let mut changed = BTreeSet::new();
         for id in uncounted.split_off(rest) {
             let Some(run) = self.runs.get_mut(&id) else {
                 continue;
@@ -289,25 +287,26 @@ impl Reader {
             let journal = run.flow.as_ref().and_then(|f| self.journals.get(f));
             if run.looks_done() || journal.is_some_and(|j| j.done.contains(&id)) {
                 let role = run.role(journal.and_then(|j| j.notes.get(&id)));
-                let day = day_of(run.written());
+                let day = day_of(run.began(&mut self.feed));
                 self.veterans.entry(day).or_default()[role.index()] += 1;
                 run.stage = Stage::Old(Some((day, role)));
+                changed.insert((day, role.index()));
             }
         }
         if rest == 0 {
             self.uncounted = None;
-            for (day, counted) in &self.veterans {
-                for role in Role::ALL {
-                    let (day, runs) = (*day, counted[role.index()]);
-                    if runs > 0 {
-                        out.push(Event::new(
-                            self.since,
-                            EventKind::Veteran { role, day, runs },
-                        ));
-                    }
-                }
-            }
         }
+        for (day, role) in changed {
+            self.tell_veterans(day, Role::ALL[role], out);
+        }
+    }
+
+    fn tell_veterans(&self, day: Day, role: Role, out: &mut Vec<Event>) {
+        let runs = self.veterans.get(&day).map_or(0, |runs| runs[role.index()]);
+        out.push(Event::new(
+            self.since,
+            EventKind::Veteran { role, day, runs },
+        ));
     }
 
     /// Journals of Workflow runs with unfinished agents.

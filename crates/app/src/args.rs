@@ -13,8 +13,8 @@ klyaksiki: watch Claude Code subagents work
 USAGE: klyaksiki [OPTIONS]
 
   --demo               made-up agents instead of this computer's
-  --world <name>       office or dnd; the one seen last by default
-  --lang <ru|en>       language; the one used last or the system's by default
+  --world <name>       office or dnd (without it: the one chosen last, at first the office)
+  --lang <ru|en>       language (without it: the one chosen last, at first the system's)
   --home <folder>      Claude Code folder (default: $CLAUDE_CONFIG_DIR or ~/.claude)
 
 Pictures without a window:
@@ -34,7 +34,7 @@ Keys: Tab switches the world, W goes to the chat that waits for you, B board, N 
 L language, Esc closes, Space pauses a replay, F1 explains the signs, F11 fills the screen.
 The app only reads the files of Claude Code and never connects to the network. It writes one
 small file of its own, klyaksiki.json in %LOCALAPPDATA%\\Klyaksiki: the last world and language,
-the place of the window, how many runs of each role ended well on each day. Not with --demo,
+the place of the window, how many good runs of each role began on each day. Not with --demo,
 --home, --shot or --gif.
 ";
 

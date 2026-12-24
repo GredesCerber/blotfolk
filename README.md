@@ -40,7 +40,8 @@ prototype: it works, and it will change.
   words why a run did not end well.
 - **History of the last 24 hours** and a **replay** of any finished run, like a recording.
 - **Levels.** Roles gain experience with every run that ended well. Claude Code deletes old
-  transcripts; the app remembers how many there were, so a level does not fall.
+  transcripts; the app remembers how many good runs it has seen, so a level does not fall. Only for the
+  usual `~/.claude`, not for another folder set with `CLAUDE_CONFIG_DIR`.
 - **A legend** behind the `?` button explains every sign; pointing at a room names it.
 
 | A card | The day | The legend |
@@ -66,7 +67,7 @@ Keys: `W` goes to the chat that waits for you, `B` board, `N` new task, `Tab` sw
 - **It watches by reading.** `~/.claude/projects` (transcripts) and `~/.claude/sessions` (which
   chats are open). It never changes them, Claude's settings or hooks.
 - **It writes one small file of its own**, `%LOCALAPPDATA%\Klyaksiki\klyaksiki.json`: the last world
-  and language, the place of the window, and how many runs of each role ended well on each day.
+  and language, the place of the window, and how many good runs of each role began on each day.
   Numbers only, no names of projects or chats. Delete it any time; with `--demo` it is not touched.
   A damaged file is kept next to it as `klyaksiki.json.damaged`. The only other files are the
   pictures you ask for with `--shot` and `--gif`.

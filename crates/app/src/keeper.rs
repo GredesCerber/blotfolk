@@ -3,8 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use guild_core::event::Day;
-use guild_core::model::Past;
+use guild_core::experience::Past;
 use guild_kit::Lang;
 
 use crate::fit::Place;
@@ -73,14 +72,14 @@ impl Keeper {
     }
 
     /// Writes if it is time to. Returns trouble the person does not know yet.
-    pub fn tick(&mut self, now: Instant, today: Day) -> Option<Trouble> {
+    pub fn tick(&mut self, now: Instant) -> Option<Trouble> {
         self.due.filter(|due| now >= *due)?;
-        self.save(now, today)
+        self.save(now)
     }
 
-    pub fn save(&mut self, now: Instant, today: Day) -> Option<Trouble> {
+    pub fn save(&mut self, now: Instant) -> Option<Trouble> {
         self.due = None;
-        let trouble = self.memory.save(&self.kept, today).err()?;
+        let trouble = self.memory.save(&self.kept).err()?;
         if trouble == Trouble::NoAccess {
             self.due = Some(now + LATER);
         }
@@ -93,16 +92,15 @@ mod tests {
     use super::*;
     use std::path::Path;
 
-    const TODAY: Day = 20_811;
     const START: (usize, Lang) = (1, Lang::Ru);
 
     fn open(folder: &Path) -> (Keeper, Option<Trouble>) {
-        let (memory, kept, trouble) = Memory::open(folder, TODAY);
+        let (memory, kept, trouble) = Memory::open(folder);
         (Keeper::new(memory, kept, START, trouble), trouble)
     }
 
     fn kept(folder: &Path) -> Kept {
-        Memory::open(folder, TODAY).1
+        Memory::open(folder).1
     }
 
     fn place(x: i32) -> Place {
@@ -121,12 +119,12 @@ mod tests {
         let (mut keeper, _) = open(dir.path());
         let now = Instant::now();
         keeper.look(START, now);
-        assert_eq!(keeper.tick(now + LATER, TODAY), None);
+        assert_eq!(keeper.tick(now + LATER), None);
         assert_eq!(kept(dir.path()), Kept::default(), "started with --world");
         keeper.look((0, Lang::Ru), now);
-        keeper.tick(now, TODAY);
+        keeper.tick(now);
         assert_eq!(kept(dir.path()), Kept::default(), "not at once");
-        keeper.tick(now + SOON, TODAY);
+        keeper.tick(now + SOON);
         let expected = Kept {
             world: Some(0),
             ..Kept::default()
@@ -141,10 +139,10 @@ mod tests {
         let now = Instant::now();
         for x in 0..100 {
             keeper.place(place(x));
-            keeper.tick(now + LATER, TODAY);
+            keeper.tick(now + LATER);
         }
         assert!(!dir.path().join("klyaksiki.json").exists());
-        assert_eq!(keeper.save(now, TODAY), None);
+        assert_eq!(keeper.save(now), None);
         assert_eq!(kept(dir.path()).window, Some(place(99)));
     }
 
@@ -158,11 +156,11 @@ mod tests {
         let now = Instant::now();
         keeper.place(place(5));
         keeper.write_soon(now);
-        assert_eq!(keeper.tick(now + SOON, TODAY), Some(Trouble::NoAccess));
+        assert_eq!(keeper.tick(now + SOON), Some(Trouble::NoAccess));
         let again = now + SOON + LATER;
-        assert_eq!(keeper.tick(again, TODAY), None, "told already");
+        assert_eq!(keeper.tick(again), None, "told already");
         std::fs::remove_file(&folder).unwrap();
-        assert_eq!(keeper.tick(again + LATER, TODAY), None);
+        assert_eq!(keeper.tick(again + LATER), None);
         assert_eq!(kept(&folder).window, Some(place(5)));
     }
 
@@ -173,7 +171,7 @@ mod tests {
         std::fs::write(dir.path().join("klyaksiki.json"), text).unwrap();
         let (mut keeper, trouble) = open(dir.path());
         assert_eq!(trouble, Some(Trouble::Damaged));
-        assert_eq!(keeper.tick(Instant::now(), TODAY), None);
+        assert_eq!(keeper.tick(Instant::now()), None);
         let runs: u32 = kept(dir.path()).past.values().flatten().sum();
         assert_eq!(runs, 4);
     }

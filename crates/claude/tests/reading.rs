@@ -314,6 +314,83 @@ fn checks_are_told_with_their_result() {
     assert_eq!(checks, [ok, failed, failed, ok, failed]);
 }
 
+/// Days and numbers of good scouts from before the watched period, as told last.
+fn old_scouts(home: &Home) -> Vec<(i64, u32)> {
+    let mut told = std::collections::BTreeMap::new();
+    for e in home.reader().poll(T0, PLENTY) {
+        if let EventKind::Veteran { role, day, runs } = e.kind {
+            assert_eq!(role, Role::Scout);
+            told.insert(day, runs);
+        }
+    }
+    told.into_iter().collect()
+}
+
+#[test]
+fn an_old_run_stays_on_the_day_it_began() {
+    let home = Home::new();
+    let began = T0 - 300 * HOUR;
+    let run = home.agent(CHAT, "a1");
+    run.working(began).hand_back(began + 30 * HOUR, "m2");
+    run.scout(began + 30 * HOUR + SEC, json!({"finished": true}));
+    let day = day_of(began);
+    assert_ne!(day, day_of(began + 30 * HOUR));
+    assert_eq!(old_scouts(&home), [(day, 1)]);
+    // Claude Code touches the files of finished runs a week later.
+    set_time(&run.path, began + 200 * HOUR);
+    assert_eq!(old_scouts(&home), [(day, 1)]);
+    set_time(&run.path.with_extension("meta.json"), began + 200 * HOUR);
+    assert_eq!(old_scouts(&home), [(day, 1)]);
+}
+
+#[test]
+fn a_copy_stays_on_the_day_of_its_original() {
+    let home = Home::new();
+    let began = T0 - 300 * HOUR;
+    let end = began + 9 * SEC;
+    let original = home.agent(CHAT, "a1");
+    original.working(began).hand_back(end, "m2");
+    original.scout(end + 20, json!({"finished": true}));
+    // The chat was forked a week later.
+    let copy = home.agent(CHAT2, "a1");
+    std::fs::copy(&original.path, &copy.path).expect("copied");
+    copy.scout(
+        T0 - 100 * HOUR,
+        json!({"finished": true, "stoppedByUser": true, "stoppedForCopy": true}),
+    );
+    set_time(&copy.path, T0 - 100 * HOUR);
+    let day = day_of(began);
+    assert_eq!(old_scouts(&home), [(day, 1)], "one run in two files");
+    std::fs::remove_file(&original.path).expect("deleted");
+    assert_eq!(old_scouts(&home), [(day, 1)], "only the copy is left");
+}
+
+#[test]
+fn many_old_runs_are_counted_bit_by_bit() {
+    let home = Home::new();
+    for n in 0..35 {
+        let began = T0 - (100 + n) * HOUR;
+        let run = home.agent(CHAT, &format!("a{n}"));
+        run.working(began).hand_back(began + SEC, "m2");
+        run.scout(began + 2 * SEC, json!({"finished": true}));
+    }
+    let mut reader = home.reader();
+    let mut guild = Guild::new();
+    let mut last = 0;
+    for round in 1.. {
+        let events = reader.poll(T0 + round, PLENTY);
+        events.iter().for_each(|e| guild.apply(e));
+        let runs = guild.skill(Role::Scout).runs;
+        assert!(runs > last || last == 35, "round {round}");
+        last = runs;
+        if reader.backlog() == 0 {
+            break;
+        }
+    }
+    assert_eq!(last, 35);
+    assert_eq!(guild.experience.past().values().flatten().sum::<u32>(), 35);
+}
+
 #[test]
 fn the_only_old_run_of_a_day_goes_on() {
     let home = Home::new();
@@ -367,7 +444,7 @@ fn old_runs_are_counted_but_not_read() {
         let mut out = Vec::new();
         for e in events {
             if let EventKind::Veteran { role, day, runs } = e.kind {
-                assert_eq!(day, day_of(old), "the day of the last write");
+                assert_eq!(day, day_of(old));
                 out.push((role, runs));
             }
         }
