@@ -124,6 +124,14 @@ pub fn draw(ui: &mut Ui, app: &App, r: Rect) {
         }
     }
 
+    if height > list.h {
+        // There is more: the wheel moves the list.
+        let len = (list.h * list.h / height).max(8);
+        let y = list.y + scroll * (list.h - len) / (height - list.h).max(1);
+        ui.c.rect(r.right() - 4, list.y, 2, list.h, ui.ink.border);
+        ui.c.rect(r.right() - 4, y, 2, len, ui.ink.shine);
+    }
+
     let top = list.bottom() + 5;
     news(
         ui,
