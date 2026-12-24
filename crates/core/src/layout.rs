@@ -229,9 +229,45 @@ pub fn spot_at(place: Place, index: usize) -> Spot {
     }
 }
 
+/// The place at a point of the scene: the one whose spots are the nearest. `None` on the
+/// stairs.
+pub fn place_at(x: i32, y: i32) -> Option<Place> {
+    if WALL_BOARD.contains(&(x, y)) {
+        return Some(Place::Board);
+    }
+    let inside = |(first, last): (i32, i32)| (first..=last).contains(&x);
+    if !inside(LEFT_ROOM) && !inside(RIGHT_ROOM) {
+        return None;
+    }
+    let floor = FLOORS
+        .iter()
+        .position(|feet| (feet - STOREY + SLAB..=*feet).contains(&y))?;
+    let far = |place: &Place| {
+        let monster = (*place == Place::Fight).then_some((0, MONSTER_X));
+        let all = spots(*place).iter().map(|s| (s.floor, s.x)).chain(monster);
+        let here = all.filter(|(f, _)| *f == floor);
+        here.map(|(_, spot)| (spot - x).abs()).min()
+    };
+    let near = Place::ALL.into_iter().filter_map(|p| Some((far(&p)?, p)));
+    near.min_by_key(|(far, _)| *far).map(|(_, place)| place)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_place_is_found_at_its_spots() {
+        for place in Place::ALL {
+            for s in spots(place) {
+                assert_eq!(place_at(s.x, FLOORS[s.floor] - 12), Some(place), "{s:?}");
+            }
+        }
+        assert_eq!(place_at(MONSTER_X, 260), Some(Place::Fight));
+        assert_eq!(place_at(160, 120), Some(Place::Board));
+        assert_eq!(place_at(240, 150), None, "the stairs");
+        assert_eq!(place_at(100, -5), None);
+    }
 
     #[test]
     fn spots_are_inside_their_rooms() {

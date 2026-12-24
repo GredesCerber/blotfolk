@@ -1,6 +1,7 @@
 //! Words of the interface that every world says in its own way.
 
 use guild_core::event::{Action, Outcome, Role};
+use guild_core::layout::Place;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Lang {
@@ -19,6 +20,8 @@ pub struct Words {
     pub lead: &'static str,
     /// Third person, lower case: "reads scrolls". Same order as [`Action::ALL`].
     pub actions: [&'static str; Action::ALL.len()],
+    /// Names of the rooms. Same order as [`Place::ALL`].
+    pub places: [&'static str; Place::ALL.len()],
     pub done: &'static str,
     pub failed: &'static str,
     pub limit: &'static str,
@@ -56,6 +59,11 @@ impl Words {
 
     pub fn action(&self, action: Action) -> &'static str {
         self.actions[action.index()]
+    }
+
+    pub fn place(&self, place: Place) -> &'static str {
+        let at = Place::ALL.iter().position(|p| *p == place);
+        self.places[at.unwrap_or_default()]
     }
 
     pub fn outcome(&self, outcome: Outcome) -> &'static str {
