@@ -168,6 +168,18 @@ fn armour(c: &mut Canvas, x: i32, y: i32) {
     });
 }
 
+/// Now and then two eyes shine in the helmet and look at whoever goes by.
+pub fn live(c: &mut Canvas, time: f32) {
+    let t = step(time, 4.0) % 76;
+    if !(20..32).contains(&t) || t == 25 {
+        return;
+    }
+    let look = i32::from(t > 25);
+    for x in [215, 217] {
+        c.set(x + look, FLOORS[1] - 31, RUNE);
+    }
+}
+
 /// Both flights, painted over the slabs.
 pub fn flights(c: &mut Canvas) {
     for (n, (from, to)) in STAIRS.into_iter().enumerate() {

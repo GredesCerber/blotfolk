@@ -1,5 +1,7 @@
 //! Ground floor, right: the forge and, behind a broken wall, the way to the dungeon.
 
+use std::sync::OnceLock;
+
 use guild_core::layout::{MONSTER_X, Place, spots};
 use guild_core::stage::{Act, Stage};
 use guild_gfx::Canvas;
@@ -23,29 +25,38 @@ pub fn back(c: &mut Canvas) {
     c.hline(279, 272, 193, STONE_SOOT.light);
     flags(c, (279, 472), F, &STONE);
     furnace(c);
-    bellows(c);
+    bellows(c, 0);
+    blades(c);
+    shelf(c);
     tools(c);
     beam(c, Rect::new(279, 202, 118, 7), &TIMBER);
     for s in spots(Place::Run) {
         anvil(c, s.x + 13);
     }
     torch(c, 389, 228);
-    light_up(
-        c,
-        // A little further than the edge of the broken wall.
-        Rect::new(279, 202, BREACH + 18 - 279, 89),
-        [0.46, 0.38, 0.52],
-        &[
-            lamp(FIRE_AT.0, FIRE_AT.1, 78, 66, HEARTH),
-            lamp(389, 224, 44, 60, HEARTH),
-            lamp(284, 236, 30, 40, CANDLE),
-        ],
-    );
+    // A little further than the edge of the broken wall.
+    in_firelight(c, Rect::new(279, 202, BREACH + 18 - 279, 89));
     dungeon(c);
     halo(c, (389, 224), (32, 32), FIRE, 0.42);
     coals(c);
     lantern(c, 286, 209, 232);
     halo(c, (286, 232), (26, 26), FIRE, 0.42);
+}
+
+/// The light of the furnace, the torch and the lantern.
+fn in_firelight(c: &mut Canvas, area: Rect) {
+    light_up(
+        c,
+        area,
+        [0.46, 0.38, 0.52],
+        &[
+            lamp(FIRE_AT.0, FIRE_AT.1, 78, 66, HEARTH),
+            lamp(389, 224, 44, 60, HEARTH),
+            lamp(284, 236, 30, 40, CANDLE),
+            // The coals shine up on the hood.
+            lamp(FIRE_AT.0, 246, 44, 40, [0.30, 0.15, 0.04]),
+        ],
+    );
 }
 
 fn furnace(c: &mut Canvas) {
@@ -80,9 +91,22 @@ fn furnace(c: &mut Canvas) {
             }
         }
     }
+    // Iron hoops hold the hood together.
+    for (y, half) in [(210, 13), (233, 22)] {
+        c.rect(x - half, y, 2 * half + 1, 3, IRON.base);
+        c.hline(x - half, y, 2 * half + 1, IRON.light);
+        c.hline(x - half, y + 2, 2 * half + 1, IRON.dark);
+        for dx in [3 - half, half - 3] {
+            c.rect(x + dx, y + 1, 1, 1, STEEL.light);
+        }
+    }
+    smiths_mark(c, x, 213);
     c.rect(x - 28, 239, 57, 4, IRON.base);
     c.hline(x - 28, 239, 57, IRON.light);
     c.hline(x - 28, 242, 57, IRON.dark);
+    for dx in (-25..=25).step_by(10) {
+        c.set(x + dx, 240, STEEL.light);
+    }
     // The bed.
     masonry(c, Rect::new(x - 28, 243, 57, 42), &soot, (9, 5), 19);
     c.vline(x - 28, 243, 42, soot.light);
@@ -91,6 +115,33 @@ fn furnace(c: &mut Canvas) {
     c.rect(x - 28, 262, 57, 4, STONE.base);
     c.hline(x - 28, 262, 57, STONE.light);
     c.hline(x - 28, 265, 57, STONE.dark);
+    // Coal is kept in a low arch under the bed.
+    let hole = Rect::new(x - 13, 270, 27, 14);
+    fill_arch(
+        c,
+        Rect::new(hole.x - 2, hole.y - 2, 31, 16),
+        false,
+        soot.dark,
+    );
+    fill_arch(c, hole, false, shade(BRICK.dark, 190));
+    for i in 0..23 {
+        let high = 3 + 5 - (i - 11_i32).abs() / 2 + pick(i / 3, 4, 2);
+        c.vline(hole.x + 2 + i, 284 - high, high, IRON.dark);
+        if i % 4 == 1 {
+            c.hline(hole.x + 2 + i, 284 - high, 2, IRON.base);
+        }
+    }
+}
+
+/// The guild's sign on a round plate of the hood.
+fn smiths_mark(c: &mut Canvas, x: i32, y: i32) {
+    outlined(c, Rect::new(x - 8, y + 1, 17, 17), |c| {
+        c.disc(8, 8, 8, BRASS.dark);
+        c.disc(8, 8, 7, BRASS.base);
+        c.disc(8, 8, 6, WINE.dark);
+        c.disc(7, 7, 5, WINE.base);
+        sign(c, 8, 4, BRASS.light);
+    });
 }
 
 fn coals(c: &mut Canvas) {
@@ -103,48 +154,114 @@ fn coals(c: &mut Canvas) {
     halo(c, (x, 256), (48, 34), FIRE, 0.42);
 }
 
-/// A leather bellows blowing into the furnace.
-fn bellows(c: &mut Canvas) {
-    outlined(c, Rect::new(281, 248, 25, 17), |c| {
+/// A leather bellows blowing into the furnace; `open` pixels wider than at rest.
+fn bellows(c: &mut Canvas, open: i32) {
+    outlined(c, Rect::new(281, 248 - open, 25, 17 + 2 * open), |c| {
         for i in 0..18 {
-            let h = 3 + i.min(17) * 11 / 18;
-            let top = 8 - h / 2;
+            let h = 3 + i.min(17) * (11 + 2 * open) / 18;
+            let top = 8 + open - h / 2;
             let color = if i % 4 == 0 { WINE.dark } else { WINE.base };
             c.vline(18 - i, top, h, color);
             c.set(18 - i, top, WOOD.light);
             c.set(18 - i, top + h - 1, WOOD.dark);
         }
-        c.rect(18, 7, 7, 2, IRON.base);
-        c.hline(18, 7, 7, IRON.light);
+        c.rect(18, 7 + open, 7, 2, IRON.base);
+        c.hline(18, 7 + open, 7, IRON.light);
         c.rect(0, 0, 3, 3, WOOD.light);
     });
 }
 
+/// A piece of the still picture in another position, already in the light of the room.
+fn moved(area: Rect, draw: impl FnOnce(&mut Canvas)) -> Canvas {
+    let mut c = Canvas::new(area.right(), area.bottom());
+    draw(&mut c);
+    in_firelight(&mut c, area);
+    c.crop(area)
+}
+
+/// Finished blades on a board: a knight's, a duellist's and one that still cools.
+fn blades(c: &mut Canvas) {
+    let r = Rect::new(292, 212, 21, 7);
+    c.rect(r.x, r.y, r.w, r.h, TIMBER.dark);
+    c.fill(Rect::new(r.x, r.y, r.w, r.h - 1), WOOD.base);
+    c.hline(r.x, r.y, r.w, WOOD.light);
+    for (x, long, guard, grip) in [
+        (295, 26, &BRASS, &WINE),
+        (302, 22, &STEEL, &NAVY),
+        (HOT.x, HOT.h, &BRASS, &MOSS),
+    ] {
+        outlined(c, Rect::new(x - 2, 210, 6, 6 + long), |c| {
+            c.rect(2, 0, 2, 4, grip.base);
+            c.vline(2, 0, 4, grip.light);
+            c.rect(0, 4, 6, 2, guard.base);
+            c.hline(0, 4, 6, guard.light);
+            c.rect(2, 6, 2, long - 1, STEEL.base);
+            c.vline(2, 6, long, STEEL.light);
+        });
+    }
+}
+
+/// The blade that was made last.
+const HOT: Rect = Rect::new(309, 216, 2, 12);
+
+/// Two helmets and a shield wait for their owners, high over the anvils.
+fn shelf(c: &mut Canvas) {
+    let y = 221;
+    outlined(c, Rect::new(353, 210, 11, 11), |c| {
+        // A closed helmet with a plume.
+        c.rect(1, 2, 8, 9, STEEL.base);
+        c.hline(2, 1, 6, STEEL.light);
+        c.vline(1, 2, 8, STEEL.light);
+        c.rect(7, 3, 2, 8, STEEL.dark);
+        c.rect(3, 5, 6, 2, shade(IRON.dark, 120));
+        c.set(4, 8, IRON.dark);
+        c.set(6, 8, IRON.dark);
+        c.rect(3, 0, 7, 1, WINE.light);
+        c.rect(8, 0, 3, 3, WINE.base);
+    });
+    outlined(c, Rect::new(366, 212, 11, 9), |c| {
+        // An open one with a brass brow.
+        c.rect(1, 1, 9, 4, IRON.light);
+        c.hline(3, 0, 5, STEEL.light);
+        c.rect(0, 4, 11, 2, BRASS.base);
+        c.hline(0, 4, 11, BRASS.light);
+        c.rect(0, 6, 3, 3, IRON.base);
+        c.rect(8, 6, 3, 3, IRON.base);
+        c.rect(5, 6, 1, 2, BRASS.base);
+    });
+    c.rect(351, y, 32, 3, WOOD.base);
+    c.hline(351, y, 32, OAK.light);
+    c.hline(351, y + 2, 32, WOOD.dark);
+    for x in [353, 379] {
+        c.rect(x, y + 3, 2, 3, IRON.base);
+    }
+}
+
 fn tools(c: &mut Canvas) {
-    let y = 222;
-    c.rect(364, y, 20, 2, WOOD.base);
-    c.hline(364, y, 20, WOOD.light);
-    // Tongs, a hammer, a horseshoe.
-    c.line(367, y + 2, 367, y + 15, IRON.light);
-    c.line(369, y + 2, 369, y + 15, IRON.base);
-    c.rect(366, y + 15, 2, 4, IRON.light);
-    c.rect(369, y + 15, 2, 4, IRON.base);
-    c.rect(374, y + 2, 2, 13, WOOD.light);
-    c.rect(372, y + 13, 6, 5, IRON.light);
-    c.rect(372, y + 16, 6, 2, IRON.dark);
-    for (dx, dy, h) in [(0, 0, 6), (4, 0, 6)] {
-        c.vline(380 - 1 + dx, y + 3 + dy, h, STEEL.base);
-    }
-    c.hline(380, y + 9, 3, STEEL.base);
-    // Finished blades above the bellows.
-    for (i, x) in [295, 301].into_iter().enumerate() {
-        let i = i as i32;
-        c.rect(x, 214, 2, 20 + 3 * i, STEEL.base);
-        c.vline(x, 214, 20 + 3 * i, STEEL.light);
-        c.set(x, 234 + 3 * i, STEEL.base);
-        c.rect(x - 2, 213, 6, 2, BRASS.base);
-        c.rect(x, 210, 2, 3, WOOD.light);
-    }
+    // Hooks under the shelf: a horseshoe, a hammer and tongs.
+    let y = 224;
+    outlined(c, Rect::new(359, y + 1, 7, 8), |c| {
+        c.rect(0, 1, 2, 6, STEEL.light);
+        c.rect(5, 1, 2, 6, STEEL.base);
+        c.hline(1, 0, 5, STEEL.light);
+        c.hline(1, 1, 5, STEEL.base);
+    });
+    outlined(c, Rect::new(368, y + 1, 7, 15), |c| {
+        c.rect(3, 0, 2, 11, OAK.base);
+        c.vline(3, 0, 11, OAK.light);
+        c.rect(0, 10, 7, 5, IRON.light);
+        c.hline(0, 10, 7, STEEL.light);
+        c.hline(0, 14, 7, IRON.base);
+    });
+    outlined(c, Rect::new(377, y + 1, 5, 17), |c| {
+        c.vline(1, 0, 12, STEEL.light);
+        c.vline(3, 0, 12, STEEL.base);
+        c.rect(1, 6, 3, 2, IRON.light);
+        c.vline(0, 11, 5, STEEL.light);
+        c.vline(4, 11, 5, STEEL.base);
+        c.set(1, 16, STEEL.light);
+        c.set(3, 16, STEEL.base);
+    });
 }
 
 /// Horn to the right, where the hammer falls; on a block of a tree.
@@ -297,6 +414,18 @@ pub fn live(c: &mut Canvas, stage: &Stage, time: f32) {
         tall,
         step(time, if busy { 6.0 } else { 3.0 }),
     );
+    if busy && step(time, 2.0) % 2 == 0 {
+        // The bellows blows only for those who work.
+        static OPEN: OnceLock<Canvas> = OnceLock::new();
+        let area = Rect::new(280, 244, 27, 25);
+        let open = OPEN.get_or_init(|| moved(area, |c| bellows(c, 3)));
+        c.blit(open, area.x, area.y);
+    }
+    // The last blade glows and cools down in steps.
+    let heat = [FIRE_YELLOW, FIRE, rgb(0xE0582E), FIRE_RED, rgb(0x9A3A38)];
+    if let Some(color) = heat.get((step(time, 0.5) % 16) as usize) {
+        c.fill(HOT, *color);
+    }
     for i in runners(stage) {
         // A red-hot blade on the anvil.
         let x = spots(Place::Run)[i].x + 13;

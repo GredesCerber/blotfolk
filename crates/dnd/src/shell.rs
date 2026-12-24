@@ -4,7 +4,8 @@ use guild_core::layout::{FLOORS, HEIGHT, STAIRWELL, WIDTH};
 use guild_gfx::Canvas;
 use guild_gfx::canvas::{Rect, alpha, mix, shade};
 
-use crate::around::{backdrop, soil, turf};
+use crate::around::{backdrop, turf};
+use crate::caves::{roots, soil};
 use crate::colors::*;
 use crate::paint::{hash, light_up, masonry, pick};
 
@@ -148,13 +149,5 @@ fn ground(c: &mut Canvas) {
     }
     turf(c, 0, 8, y + 1, 1);
     turf(c, WIDTH - 8, WIDTH, y + 1, 1);
-    for (x, long) in [(34, 4), (118, 3), (199, 4), (287, 3), (356, 4), (441, 3)] {
-        for k in 0..long {
-            c.set(
-                x + pick(k, x, 3),
-                y + 8 + k,
-                mix(EARTH.dark, WOOD.dark, 150),
-            );
-        }
-    }
+    roots(c, 0, 0);
 }

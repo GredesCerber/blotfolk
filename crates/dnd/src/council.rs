@@ -1,7 +1,9 @@
 //! Middle left: the council hall. Captains sit at small tables, quests hang on the board.
 
+use std::sync::OnceLock;
+
 use guild_core::layout::{Place, spots};
-use guild_core::stage::Stage;
+use guild_core::stage::{Act, Stage};
 use guild_gfx::Canvas;
 use guild_gfx::canvas::{Rect, mix, rgb, shade};
 
@@ -26,7 +28,7 @@ pub fn back(c: &mut Canvas) {
         bracket(c, x);
     }
     banner(c, Rect::new(39, 119, 15, 36), &WINE);
-    realm(c, Rect::new(68, 120, 33, 27));
+    realm(c, REALM);
     banner(c, Rect::new(114, 119, 15, 36), &NAVY);
     arms(c, 24, 131, &MOSS);
     arms(c, 141, 131, &PLUM);
@@ -66,6 +68,10 @@ fn bracket(c: &mut Canvas, x: i32) {
     }
 }
 
+const REALM: Rect = Rect::new(68, 120, 33, 27);
+/// The way of the great quest, from the corner of the map.
+const WAY: [(i32, i32); 6] = [(12, 7), (15, 7), (18, 6), (21, 6), (22, 9), (23, 12)];
+
 /// The map of all lands in a gilded frame.
 fn realm(c: &mut Canvas, r: Rect) {
     c.fill(
@@ -93,7 +99,7 @@ fn realm(c: &mut Canvas, r: Rect) {
             c.set(x + 1, y, WOOD.dark);
             c.hline(x, y + 1, 3, WOOD.dark);
         }
-        for (x, y) in [(12, 7), (15, 7), (18, 6), (21, 6), (22, 9), (23, 12)] {
+        for (x, y) in WAY {
             c.set(x, y, FIRE_RED);
         }
         c.rect(25, 16, 1, 4, WOOD.dark);
@@ -193,6 +199,38 @@ fn note(c: &mut Canvas, r: Rect, kind: i32) {
         }
     }
     c.set(r.x + r.w / 2, r.y, rgb(0xC8433C));
+}
+
+pub fn live(c: &mut Canvas, stage: &Stage, time: f32) {
+    // A spark walks the way on the map and rests at its end.
+    let k = step(time, 1.5) % 12;
+    if let Some((x, y)) = WAY.get(k as usize) {
+        c.rect(REALM.x + 2 + x, REALM.y + 1 + y, 2, 2, FIRE_YELLOW);
+    }
+    let end = if (6..12).contains(&k) && k % 2 == 0 {
+        FIRE_YELLOW
+    } else {
+        FIRE_RED
+    };
+    c.rect(REALM.x + 28, REALM.y + 18, 3, 2, end);
+    // Somebody plans: a quest is taken from pin to pin.
+    let busy = stage
+        .actors
+        .iter()
+        .any(|a| a.place == Place::Board && a.act == Act::Work);
+    if busy {
+        static QUEST: OnceLock<Canvas> = OnceLock::new();
+        let quest = QUEST.get_or_init(|| {
+            let mut c = Canvas::new(12, 12);
+            note(&mut c, Rect::new(0, 0, 10, 10), 0);
+            let all = Rect::new(0, 0, 12, 12);
+            light_up(&mut c, all, [0.94, 0.82, 0.74], &[]);
+            c
+        });
+        let pins = [(171, 126), (160, 142), (172, 140), (183, 144)];
+        let (x, y) = pins[(step(time, 0.7) % 4) as usize];
+        c.blit(quest, x, y);
+    }
 }
 
 pub fn front(c: &mut Canvas) {

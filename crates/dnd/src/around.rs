@@ -4,14 +4,12 @@
 use guild_gfx::Canvas;
 use guild_gfx::canvas::{Color, Rect, alpha, mix, shade};
 
-use crate::castle::{self, dimmed};
-use crate::caves;
 use crate::colors::*;
-use crate::furniture::{Burn, burn, sign};
-use crate::paint::{hash, outlined, pick};
+use crate::paint::{halo, hash, pick};
+use crate::{castle, caves, village, wayside};
 
 /// Where the ground begins.
-const GROUND: i32 = 288;
+pub const GROUND: i32 = 288;
 const HORIZON: i32 = 236;
 
 /// A mountain range: peaks every `gap` pixels, between `low` and `high` above the horizon.
@@ -127,39 +125,6 @@ fn sky(x: i32, y: i32) -> Color {
     color
 }
 
-/// Earth under the house: darker with depth, with stones.
-pub fn soil(x: i32, y: i32) -> Color {
-    let depth = y - GROUND;
-    let base = match depth {
-        ..16 => EARTH.light,
-        16..19 if (x + y) & 1 == 0 => EARTH.light,
-        16..46 => EARTH.base,
-        46..49 if (x + y) & 1 == 0 => EARTH.base,
-        _ => EARTH.dark,
-    };
-    let cell = (x.div_euclid(17), y.div_euclid(11));
-    let r = hash(cell.0 + 91, cell.1);
-    if depth > 7 && r.is_multiple_of(if depth < 46 { 4 } else { 9 }) {
-        let (w, h) = (3 + (r >> 3) % 6, 2 + (r >> 6) % 3);
-        let (left, top) = (1 + (r >> 9) % 8, 1 + (r >> 13) % 6);
-        let (dx, dy) = (
-            x.rem_euclid(17) - left as i32,
-            y.rem_euclid(11) - top as i32,
-        );
-        let (w, h) = (w as i32, h as i32);
-        let corner = (dx == 0 || dx == w - 1) && (dy == 0 || dy == h - 1);
-        if (0..w).contains(&dx) && (0..h).contains(&dy) && !(corner && h > 2) {
-            let stone = mix(base, STONE.dark, 110);
-            return if dy == 0 {
-                mix(stone, STONE.light, 60)
-            } else {
-                stone
-            };
-        }
-    }
-    base
-}
-
 /// Grass with single blades standing out, along the line `y`.
 pub fn turf(c: &mut Canvas, x0: i32, x1: i32, y: i32, seed: i32) {
     for x in x0..x1 {
@@ -179,32 +144,25 @@ pub fn turf(c: &mut Canvas, x0: i32, x1: i32, y: i32, seed: i32) {
 pub fn paint(c: &mut Canvas, scene: Rect) {
     let (ox, oy) = (scene.x, scene.y);
     let (w, h) = (c.width(), c.height());
-    for y in 0..h {
+    let see = Sight::of(c, scene);
+    for y in 0..h.min(oy + GROUND) {
         for x in 0..w {
-            let (rx, ry) = (x - ox, y - oy);
-            let color = if ry >= GROUND {
-                soil(rx, ry)
-            } else {
-                backdrop(rx, ry)
-            };
-            c.set(x, y, color);
+            c.set(x, y, backdrop(x - ox, y - oy));
         }
     }
-    let see = Sight::of(c, scene);
-    moon(c, &see, ox - 58, oy + 30);
-    clouds(c, &see, ox, oy);
-    if see.fits(Rect::new(ox + 508, oy + 114, 134, 60)) {
-        far_castle(c, ox + 549, oy + 176);
-    }
-    if see.fits(Rect::new(ox - 151, oy + 220, 98, 40)) {
-        village(c, ox - 150, oy + 236);
-    }
-    forest(c, ox, oy, w);
+    moon(c, &see, ox, oy);
+    clouds(c, ox, oy);
+    far_castle(c, ox + 527, oy + 178);
+    firs(c, ox, oy, 0);
+    village::cottages(c, ox, oy, w);
+    firs(c, ox, oy, 1);
+    firs(c, ox, oy, 2);
+    village::houses(c, ox, oy + GROUND);
     castle::towers(c, &see, ox, oy);
-    turf(c, 0, w, oy + GROUND, 1);
-    road(c, &see, ox, oy);
-    roots(c, &see, ox, oy, w);
     caves::paint(c, &see, ox, oy);
+    turf(c, 0, w, oy + GROUND, 1);
+    wayside::road(c, ox, oy, w);
+    wayside::paint(c, &see, ox, oy);
 }
 
 /// The part of the window where the night is really seen. A cut moon or half a chest
@@ -227,69 +185,121 @@ impl Sight {
         self.0.y
     }
 
+    pub fn left(&self) -> i32 {
+        self.0.x
+    }
+
     pub fn fits(&self, r: Rect) -> bool {
         self.0.intersect(&r) == r
     }
 }
 
-fn moon(c: &mut Canvas, see: &Sight, x: i32, y: i32) {
-    let around = |r: i32| Rect::new(x - r, y - r, 2 * r + 1, 2 * r + 1);
-    if !see.fits(around(20)) {
+/// A large moon to the left, behind the tower when the window is narrow. Something small
+/// with wings is on its way home.
+fn moon(c: &mut Canvas, see: &Sight, ox: i32, oy: i32) {
+    const R: i32 = 21;
+    let x = (ox - 74).max(see.left() + R + 5);
+    let y = (oy + 40).max(see.top() + R + 5);
+    // A window without room beside the house has none.
+    if x > ox - 30 {
         return;
     }
-    for (r, strength) in [(38, 14), (28, 20), (20, 34)] {
-        if see.fits(around(r)) {
-            c.disc(x, y, r, alpha(MOONLIGHT, strength));
-        }
-    }
-    c.disc(x, y, 14, MOON);
-    for (dx, dy, r) in [(4, 3, 4), (-6, -4, 2), (-4, 6, 2), (6, -6, 1)] {
+    halo(c, (x, y), (74, 74), MOONLIGHT, 0.34);
+    c.disc(x, y, R + 3, alpha(MOONLIGHT, 60));
+    c.disc(x, y, R, MOON_DARK);
+    c.disc(x - 1, y - 1, R - 1, MOON);
+    for (dx, dy, r) in [
+        (7, 5, 5),
+        (-9, -7, 3),
+        (-6, 9, 4),
+        (9, -9, 2),
+        (-14, 2, 2),
+        (0, -2, 2),
+    ] {
         c.disc(x + dx, y + dy, r, MOON_DARK);
+        c.disc(x + dx + 1, y + dy + 1, r - 1, mix(MOON_DARK, MOON, 90));
     }
-    for (dx, dy, w) in [(-9, -9, 6), (-11, -7, 3)] {
-        c.hline(x + dx, y + dy, w, STAR);
-    }
+    let far = [('k', SKY[2])];
+    let flyer = [
+        "............k..............",
+        "...........kk......k.......",
+        "..........kkk.....kk.......",
+        ".........kkkk....kkk.......",
+        "........kkkkk...kkkk.......",
+        ".......kkkkkk..kkkkk....k..",
+        "......kkkkkkk.kkkkk...kkkk.",
+        ".....kk.k.kkkkkkkk...kkkkkk",
+        ".........kkkkkkkkk..kkk....",
+        "k......kkkkkkkkkkkkkkk.....",
+        ".kk..kkkkkkkkkkkkkkk.......",
+        "..kkkkk.....kk.kk..........",
+    ];
+    c.sprite(&flyer, &far, x - 14, y - 7, false);
 }
 
-fn clouds(c: &mut Canvas, see: &Sight, ox: i32, oy: i32) {
-    let tone = alpha(SKY[6], 120);
-    let top = alpha(STAR_DIM, 90);
+/// Flat clouds with a moonlit upper edge.
+fn clouds(c: &mut Canvas, ox: i32, oy: i32) {
+    const PUFFS: [(i32, i32); 5] = [(10, 5), (26, 9), (44, 12), (62, 8), (78, 4)];
     for (x, y, w) in [
-        (-96, 38, 58),
-        (-160, 84, 74),
-        (-150, -40, 52),
-        (-80, -74, 70),
-        (140, -72, 60),
-        (300, -56, 66),
-        (520, 34, 62),
-        (560, -30, 80),
-        (590, 86, 54),
-        (468, -62, 48),
-        (24, -34, 44),
+        (-118, 62, 74),
+        (-196, 18, 90),
+        (-150, -44, 64),
+        (-40, -66, 88),
+        (130, -58, 60),
+        (300, -40, 76),
+        (508, 28, 84),
+        (556, -46, 96),
+        (610, 82, 70),
+        (690, 40, 90),
+        (-300, 70, 90),
     ] {
         let (x, y) = (ox + x, oy + y);
-        if !see.fits(Rect::new(x, y - 2, w, 5)) {
-            continue;
+        // A little lighter than the sky it floats in.
+        let air = SKY[((y - oy + 170).max(0) / 52).min(6) as usize];
+        let body = mix(air, STAR_DIM, 46);
+        for (grow, color) in [(0, mix(air, STAR_DIM, 130)), (1, body)] {
+            for (at, up) in PUFFS {
+                let r = up * w / 90;
+                let px = x + at * w / 90;
+                // Only the half above the flat foot.
+                for row in grow..=r {
+                    let half = ((r * r - (r - row) * (r - row)) as f32).sqrt() * 1.7;
+                    let half = half as i32 - grow;
+                    if half > 0 {
+                        c.hline(px - half, y - r + row, 2 * half, color);
+                    }
+                }
+            }
         }
-        c.hline(x + 8, y - 2, w - 26, top);
-        c.hline(x + 4, y - 1, w - 12, tone);
-        c.hline(x, y, w, tone);
-        c.hline(x + 10, y + 1, w - 16, tone);
-        c.hline(x + 22, y + 2, w - 40, tone);
+        c.hline(x + w / 12, y + 1, w * 3 / 4, alpha(body, 170));
+        c.hline(x + w / 4, y + 2, w / 3, alpha(body, 120));
     }
 }
 
 /// Another castle on a rock, far away.
 fn far_castle(c: &mut Canvas, x: i32, y: i32) {
     let (wall, edge) = (shade(PEAK_NEAR, 70), mix(PEAK_NEAR_LIT, STAR_DIM, 60));
-    for i in 0..62 {
+    for i in 0..84 {
         let half = 22 + i * 4 / 6 + pick(i / 4, 5, 7) - i32::from(i < 5) * 4;
-        c.hline(
-            x + 26 - half,
-            y + i,
-            half * 2,
-            if i < 40 { wall } else { shade(PEAK_NEAR, 40) },
-        );
+        c.hline(x + 26 - half, y + i, half * 2, wall);
+    }
+    // The way up, with a lamp at every bend.
+    let bends = [(14, 0), (34, 10), (10, 21), (44, 32), (8, 43)];
+    for pair in bends.windows(2) {
+        let ((x0, y0), (x1, y1)) = (pair[0], pair[1]);
+        for up in 0..2 {
+            c.line(
+                x + x0,
+                y + y0 + up,
+                x + x1,
+                y + y1 + up,
+                mix(wall, edge, 70),
+            );
+        }
+    }
+    for (dx, dy) in &bends[1..] {
+        c.rect(x + dx, y + dy - 3, 1, 2, WINDOW_LIT);
+        c.set(x + dx, y + dy - 1, edge);
     }
     for (dx, w, tall) in [
         (4, 44, 16),
@@ -336,44 +346,19 @@ fn far_castle(c: &mut Canvas, x: i32, y: i32) {
     }
 }
 
-/// Lit roofs in the valley.
-fn village(c: &mut Canvas, x: i32, y: i32) {
-    for (i, dx) in [0, 13, 24, 40, 52, 69, 84].into_iter().enumerate() {
-        let i = i as i32;
-        let (w, h) = (9 + i % 3 * 2, 6 + i % 2 * 2);
-        let base = y + 10 + i % 3 * 3;
-        c.rect(x + dx, base - h, w, h + 12, FOREST_FAR);
-        for k in 0..5 {
-            c.hline(
-                x + dx - 1 + k,
-                base - h - k,
-                w + 2 - 2 * k,
-                shade(FOREST_FAR, 60),
-            );
-        }
-        c.rect(x + dx + 2 + i % 3, base - h + 2, 2, 2, WINDOW_LIT);
-    }
-}
-
-/// Three rows of firs, the nearest the darkest.
-fn forest(c: &mut Canvas, ox: i32, oy: i32, w: i32) {
-    for (row, (gap, low, tall, color)) in [
-        (7, 262, 20, FOREST_FAR),
-        (10, 276, 28, FOREST),
-        (15, 290, 38, FOREST_NEAR),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let row = row as i32;
-        let first = (-ox).div_euclid(gap) - 2;
-        let last = (w - ox).div_euclid(gap) + 2;
-        c.rect(0, oy + low - 4, w, GROUND - low + 4, color);
-        for n in first..=last {
-            let x = ox + n * gap + pick(n, row, gap as u32 / 2 + 1);
-            let h = tall * (60 + pick(n, row + 20, 45)) / 100;
-            fir(c, x, oy + low, h, color);
-        }
+/// One of three rows of firs, the nearest the darkest.
+fn firs(c: &mut Canvas, ox: i32, oy: i32, row: i32) {
+    let (gap, low, tall, color) = [
+        (7, 254, 20, FOREST_FAR),
+        (13, 278, 26, FOREST),
+        (17, 292, 36, FOREST_NEAR),
+    ][row as usize];
+    let w = c.width();
+    c.rect(0, oy + low - 4, w, GROUND - low + 4, color);
+    for n in (-ox).div_euclid(gap) - 2..=(w - ox).div_euclid(gap) + 2 {
+        let x = ox + n * gap + pick(n, row, gap as u32 / 2 + 1);
+        let h = tall * (60 + pick(n, row + 20, 45)) / 100;
+        fir(c, x, oy + low, h, color);
     }
 }
 
@@ -385,86 +370,6 @@ fn fir(c: &mut Canvas, x: i32, base: i32, h: i32, color: Color) {
         c.hline(x - half, base - h + i, 2 * half + 1, color);
         if half > 0 && i % 5 > 1 && i < h * 2 / 3 {
             c.set(x - half, base - h + i, lit);
-        }
-    }
-}
-
-/// The way to the door: a path, a signpost and a lamp.
-fn road(c: &mut Canvas, see: &Sight, ox: i32, oy: i32) {
-    let y = oy + GROUND;
-    for i in 0..9 {
-        let x = ox - 12 - i * 27 - pick(i, 3, 8);
-        c.hline(x, y, 9 + pick(i, 5, 6), mix(EARTH.light, STONE.base, 90));
-        c.hline(x + 1, y + 1, 7, EARTH.light);
-    }
-    let x = ox - 62;
-    if see.fits(Rect::new(x - 13, y - 37, 28, 37)) {
-        signpost(c, x, y);
-    }
-    let x = ox - 98;
-    if see.fits(Rect::new(x - 16, y - 43, 33, 43)) {
-        street_lamp(c, x, y);
-    }
-    // The guild's stone further away.
-    let x = ox - 148;
-    if see.fits(Rect::new(x - 11, y - 19, 27, 19)) {
-        guild_stone(c, x, y);
-    }
-}
-
-fn signpost(c: &mut Canvas, x: i32, y: i32) {
-    outlined(c, Rect::new(x - 12, y - 36, 26, 36), |c| {
-        let t = dimmed(&WOOD, [0.78, 0.70, 0.86]);
-        c.rect(11, 3, 3, 33, t.base);
-        c.vline(11, 3, 33, t.light);
-        for (y, w, x) in [(5, 22, 3), (15, 18, 0)] {
-            c.rect(x, y, w, 7, t.base);
-            c.hline(x, y, w, t.light);
-            c.hline(x, y + 6, w, t.dark);
-            c.hline(x + 4, y + 3, w - 9, t.dark);
-        }
-        c.rect(24, 6, 2, 5, t.base);
-    });
-}
-
-fn street_lamp(c: &mut Canvas, x: i32, y: i32) {
-    outlined(c, Rect::new(x - 4, y - 32, 9, 32), |c| {
-        c.rect(3, 9, 3, 23, IRON.dark);
-        c.vline(3, 9, 23, IRON.base);
-        c.hline(1, 0, 7, IRON.base);
-        c.rect(1, 1, 7, 8, WINDOW_LIT);
-        c.vline(4, 1, 8, IRON.dark);
-    });
-    c.disc(x, y - 27, 16, alpha(FIRE_YELLOW, 22));
-    c.disc(x, y - 27, 9, alpha(FIRE_YELLOW, 40));
-}
-
-fn guild_stone(c: &mut Canvas, x: i32, y: i32) {
-    outlined(c, Rect::new(x, y - 18, 15, 18), |c| {
-        let t = dimmed(&STONE_COLD, [0.62, 0.62, 0.86]);
-        c.soft_rect(Rect::new(0, 0, 15, 20), t.base);
-        c.vline(0, 2, 16, t.light);
-        c.vline(14, 2, 16, t.dark);
-        sign(c, 7, 4, t.dark);
-    });
-    c.rect(x - 5, y - 4, 3, 4, WAX.dark);
-    c.vline(x - 5, y - 4, 4, WAX.base);
-    burn(c, Burn::Candle, (x - 4, y - 5), 0.0);
-    c.disc(x - 4, y - 7, 7, alpha(FIRE_YELLOW, 26));
-}
-
-fn roots(c: &mut Canvas, see: &Sight, ox: i32, oy: i32, w: i32) {
-    let first = (-ox).div_euclid(90) - 1;
-    let last = (w - ox).div_euclid(90) + 1;
-    for n in first..=last {
-        let (mut x, mut y) = (ox + n * 90 + pick(n, 2, 50), oy + GROUND + 4);
-        if !see.fits(Rect::new(x - 8, y, 18, 28)) {
-            continue;
-        }
-        for k in 0..14 {
-            c.rect(x, y, 2, 2, mix(EARTH.dark, WOOD.dark, 120));
-            x += pick(n * 31 + k, 8, 5) - 2;
-            y += 2;
         }
     }
 }

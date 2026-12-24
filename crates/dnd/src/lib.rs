@@ -18,6 +18,8 @@ mod stairs;
 mod tavern;
 mod things;
 mod tower;
+mod village;
+mod wayside;
 mod words;
 
 use guild_core::event::Action;
@@ -67,6 +69,8 @@ impl World for Dnd {
         tower::live(c, stage, time);
         tavern::live(c, stage, time);
         forge::live(c, stage, time);
+        council::live(c, stage, time);
+        stairs::live(c, time);
         let rooms: [&[(furniture::Burn, i32, i32)]; 6] = [
             &library::FLAMES,
             &tower::FLAMES,

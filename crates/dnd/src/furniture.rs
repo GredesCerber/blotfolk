@@ -68,19 +68,38 @@ pub fn burn(c: &mut Canvas, kind: Burn, (x, y): (i32, i32), time: f32) {
     }
 }
 
+/// The colours of a flame, from its rim to its heart.
+pub type Fire = [Color; 4];
+
+/// A candle with a flame of another colour: a little magic of its owner.
+pub fn burn_magic(c: &mut Canvas, (x, y): (i32, i32), time: f32, fire: &Fire) {
+    let k = pick(step(time, 3.0) + x % 64, x, 4) as usize;
+    let colors = ['r', 'o', 'y', 'W'].into_iter().zip(*fire);
+    let colors: [(char, Color); 4] = {
+        let mut own = FIRE_COLORS;
+        own.iter_mut().zip(colors).for_each(|(o, c)| *o = c);
+        own
+    };
+    c.sprite(&CANDLE_FIRE[k], &colors, x - 1, y - 4, false);
+}
+
 /// The flame of a candle that stands on furniture of the front layer; `floor` is where the
 /// feet of its room are. It is painted over everybody, so it hides behind those who
 /// stand before the table.
 pub fn burn_in_front(c: &mut Canvas, stage: &Stage, at: (i32, i32), floor: i32, time: f32) {
-    let covered = stage.actors.iter().any(|a| {
+    if !is_covered(stage, at, floor) {
+        burn(c, Burn::Candle, at, time);
+    }
+}
+
+/// Whether somebody stands in front of a small thing on a table.
+pub fn is_covered(stage: &Stage, at: (i32, i32), floor: i32) -> bool {
+    stage.actors.iter().any(|a| {
         !a.behind
             && a.act != Act::Walk
             && (a.y as i32 - floor).abs() < 5
             && (a.x as i32 - at.0).abs() < 12
-    });
-    if !covered {
-        burn(c, Burn::Candle, at, time);
-    }
+    })
 }
 
 /// Tongues of a wide fire with the bottom row at `y`; `t` is the animation step.
