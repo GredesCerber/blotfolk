@@ -121,6 +121,7 @@ The house stops being an aquarium: what needs the person is visible, one click a
 - 2026-12-24 - projects are a filter and banner colours, not separate rooms - rooms are places of actions.
 - 2026-12-24 - one small file of the app's own (the owner's yes) - `%LOCALAPPDATA%\Blotfolk\blotfolk.json`: the last world and language, the place of the window, good runs of every role by day. Not in the roaming folder: the window and the transcripts belong to this computer, and a roaming folder can lie on a network.
 - 2026-12-24 - a run counts for the day it began, by the first line of its transcript - Claude Code gives finished transcripts a new time weeks later (140 of 1004 here) and forks copy them; the first line stays the same. For every day the larger number of "seen now" and "remembered" wins, so nothing is counted twice and a level does not fall. Rejected: the highest level (stands still for weeks), a total with a date (counts resumed runs twice), a list of runs (grows for ever).
+- 2026-12-24 - releases are built by GitHub from the tag, first as a draft - everybody sees from which code the exe is, and a person tries that very file before it is public. The C runtime is linked in: without it the exe did not start on a Windows without Visual C++.
 - 2026-12-24 - inner crates keep the prefix `guild-` - never published, and nobody sees them.
 - 2026-12-24 - "the day" is the last 24 hours - the work of the night is there in the morning.
 - 2026-12-24 - walkers pass behind desks and people - nobody covers a face or a bubble.
@@ -148,18 +149,16 @@ Checked on 2026-12-24 with the exe of d97c10a and the demo, without the owner's 
 - Plan: advisor, before the work, and again before the second pass. Code: four independent reviews (core, drawing, window; transcript reader; the workplace, for security; the second pass), and one check that their findings were really closed.
 
 ## Next steps
-1. The link from the playbook (question 1 below).
+1. The playbook gets an add-on `expansions/blotfolk` (made by the playbook's own chat): it downloads the exe of a fixed release, compares the SHA-256 and makes a shortcut. For it: release v0.1.0.
 2. A real test by hand, a working day: a second monitor (with another scale, too), sleep and wake, whether the text of a new task really appears in Claude.
 3. The first real version: tasks started from the house, if answering permissions in a terminal is acceptable; the "To do" column.
-4. Before a release with an exe: a file with the licences of the libraries next to it (MIT and Apache ask for it; `cargo about` can make it).
-5. A covered window still draws at full rate: winit does not report it on Windows.
-6. Known small things: a Workflow agent stopped in the middle of a command stays "working" while its chat is active; four real lines in 20 days with a broken emoji are skipped; a window moved just before Windows shuts down is not remembered; a maximised window takes the keyboard when the person starts the app.
-7. Ideas from `research.md`: countdown to the limit reset over a sleeping agent, a picture card of a run. Not promised: tray icon, notifications, Codex agents, a third world.
+4. A covered window still draws at full rate: winit does not report it on Windows.
+5. Known small things: a Workflow agent stopped in the middle of a command stays "working" while its chat is active; four real lines in 20 days with a broken emoji are skipped; a window moved just before Windows shuts down is not remembered; a maximised window takes the keyboard when the person starts the app.
+6. Ideas from `research.md`: countdown to the limit reset over a sleeping agent, a picture card of a run. Not promised: tray icon, notifications, Codex agents, a third world.
 
 ## Gotchas
 - Programs started from the Claude desktop app get a private copy of `%LOCALAPPDATA%`: there the app has another file than when it is started from Explorer. Test "it remembers" from Explorer, or with `LOCALAPPDATA` set to a folder of the test.
 - The first counting of old runs after a restart of the computer can take a minute: the virus scanner looks at every transcript once. It goes on in the background, a few runs at a time, and the remembered levels are there at once.
 
 ## Open questions for the owner
-1. Link the repository from the playbook? Suggested: yes.
-2. A release with a ready exe, for people without Rust? Suggested: after a week of own use, with the licences of the libraries.
+None at the moment.

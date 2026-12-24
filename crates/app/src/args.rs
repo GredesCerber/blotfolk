@@ -29,6 +29,7 @@ Pictures without a window:
 
   -h, --help           this text
   -V, --version        version
+  --licenses           licences of this program and of the libraries inside of it
 
 Keys: Tab switches the world, W goes to the chat that waits for you, B board, N new task, H history,
 L language, Esc closes, Space pauses a replay, F1 explains the signs, F11 fills the screen.
@@ -37,6 +38,13 @@ small file of its own, blotfolk.json in %LOCALAPPDATA%\\Blotfolk: the last world
 the place of the window, how many good runs of each role began on each day. Not with --demo,
 --home, --shot or --gif.
 ";
+
+/// The second file is made by `scripts/licences.mjs`.
+const LICENCES: &str = concat!(
+    include_str!("../../../LICENSE"),
+    "\n",
+    include_str!("../THIRD-PARTY.txt")
+);
 
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub enum Panel {
@@ -146,6 +154,7 @@ pub fn parse(list: impl IntoIterator<Item = String>) -> Result<Parsed, String> {
                     env!("CARGO_PKG_VERSION")
                 )));
             }
+            "--licenses" | "--licences" => return Ok(Parsed::Say(LICENCES.to_string())),
             other => return Err(format!("unknown option: {other} (try --help)")),
         }
     }
@@ -185,5 +194,20 @@ mod tests {
         assert!(run("--shot").unwrap_err().contains("--shot"));
         assert!(run("--what").unwrap_err().contains("--what"));
         assert!(matches!(run("--help"), Ok(Parsed::Say(_))));
+    }
+
+    #[test]
+    fn the_licences_are_inside() {
+        let Ok(Parsed::Say(text)) = run("--licenses") else {
+            panic!("should be text");
+        };
+        for part in [
+            "Blotfolk is under",
+            "MIT License",
+            "winit 0.",
+            "Apache License",
+        ] {
+            assert!(text.contains(part), "{part}");
+        }
     }
 }

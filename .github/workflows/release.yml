@@ -1,0 +1,57 @@
+# Builds the exe of a release from its tag, so that everybody can see from which code it is.
+# The release stays a draft until a person has tried the exe and publishes it. Files of a
+# published release are never replaced: a correction is a new version.
+# Started by hand it only builds and checks, and keeps nothing.
+name: release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  exe:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # the draft
+      actions: read # was the commit checked?
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The tag fits the version, and its commit was checked
+        id: version
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (cargo metadata --no-deps --format-version 1 --locked | ConvertFrom-Json).packages.Where({ $_.name -eq 'blotfolk' }).version
+          "version=$version" >> $env:GITHUB_OUTPUT
+          if (-not $env:TAG) { "only a trial of $version"; exit 0 }
+          if ($env:TAG -ne "v$version") { throw "tag $env:TAG, but version $version" }
+          git merge-base --is-ancestor $env:GITHUB_SHA origin/main
+          if ($LASTEXITCODE -ne 0) { throw 'the commit is not on main' }
+          $green = gh run list --repo $env:GITHUB_REPOSITORY --workflow ci.yml --commit $env:GITHUB_SHA --status success --json databaseId | ConvertFrom-Json
+          if (-not $green) { throw 'ci is not green for this commit' }
+          if (-not (Test-Path "docs/releases/$version.md")) { throw "no docs/releases/$version.md" }
+      - run: cargo build --release --locked -p blotfolk
+      - name: Ready for somebody else's computer
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./scripts/check-exe.ps1 -Exe target/release/blotfolk.exe -Version $env:VERSION
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item target/release/blotfolk.exe dist
+          $sum = (Get-FileHash dist/blotfolk.exe -Algorithm SHA256).Hash.ToLower()
+          [IO.File]::WriteAllText("$PWD/dist/blotfolk.exe.sha256", "$sum  blotfolk.exe`n")
+          "SHA-256 $sum"
+      - name: Draft of the release
+        if: github.ref_type == 'tag'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        # Fails if there is one already: nothing is replaced.
+        run: gh release create $env:TAG dist/blotfolk.exe dist/blotfolk.exe.sha256 --repo $env:GITHUB_REPOSITORY --verify-tag --draft --title "Blotfolk $env:VERSION" --notes-file "docs/releases/$env:VERSION.md"
