@@ -147,7 +147,7 @@ mod tests {
             keeper.place(place(x));
             keeper.tick(now + LATER);
         }
-        assert!(!dir.path().join("klyaksiki.json").exists());
+        assert!(!dir.path().join("blotfolk.json").exists());
         assert_eq!(keeper.save(now), None);
         assert_eq!(kept(dir.path()).window, Some(place(99)));
     }
@@ -158,7 +158,7 @@ mod tests {
         let (mut keeper, _) = open(dir.path());
         let runs = |n| Past::from([(20_800, [n; 8])]);
         let start = Instant::now();
-        let file = dir.path().join("klyaksiki.json");
+        let file = dir.path().join("blotfolk.json");
         for second in 0..29 {
             let now = start + Duration::from_secs(second);
             keeper.count(runs(second as u32 + 1), now);
@@ -179,7 +179,7 @@ mod tests {
     #[test]
     fn trouble_is_told_once_and_ends_by_itself() {
         let dir = tempfile::tempdir().unwrap();
-        let folder = dir.path().join("Klyaksiki");
+        let folder = dir.path().join("Blotfolk");
         let (mut keeper, trouble) = open(&folder);
         assert_eq!(trouble, None);
         std::fs::write(&folder, "").unwrap();
@@ -198,7 +198,7 @@ mod tests {
     fn what_was_rescued_is_written_without_waiting_for_a_change() {
         let dir = tempfile::tempdir().unwrap();
         let text = r#"{"world": 5, "runs": {"2026-12-20": {"maker": 4}}}"#;
-        std::fs::write(dir.path().join("klyaksiki.json"), text).unwrap();
+        std::fs::write(dir.path().join("blotfolk.json"), text).unwrap();
         let (mut keeper, trouble) = open(dir.path());
         assert_eq!(trouble, Some(Trouble::Damaged));
         assert_eq!(keeper.tick(Instant::now()), None);

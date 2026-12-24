@@ -17,7 +17,7 @@ use crate::fit::Place;
 
 /// The version of the file. A file of a later one is read, but never written.
 const VERSION: u64 = 1;
-const NAME: &str = "klyaksiki.json";
+const NAME: &str = "blotfolk.json";
 /// Whatever is larger was not written by this app.
 const MOST: u64 = 1024 * 1024;
 /// Nobody has more good runs of one role in a day.
@@ -69,7 +69,7 @@ pub fn folder() -> Option<PathBuf> {
         from("XDG_STATE_HOME").or_else(|| Some(from("HOME")?.join(".local").join("state")))
     };
     base.filter(|b| b.is_absolute() && crate::open::is_on_local_disk(b))
-        .map(|b| b.join("Klyaksiki"))
+        .map(|b| b.join("Blotfolk"))
 }
 
 enum Found {
@@ -369,7 +369,7 @@ mod tests {
     fn it_is_the_same_after_a_restart() {
         let dir = tempfile::tempdir().unwrap();
         // The folder of the app is made when there is something to remember.
-        let folder = dir.path().join("new").join("Klyaksiki");
+        let folder = dir.path().join("new").join("Blotfolk");
         let (mut memory, kept, trouble) = Memory::open(&folder);
         assert_eq!((kept, trouble), (Kept::default(), None));
         assert_eq!(memory.save(&Kept::default()), Ok(()));
@@ -512,7 +512,7 @@ mod tests {
         assert_eq!(files(dir.path()), [NAME]);
         // A file where the folder should be.
         let dir = tempfile::tempdir().unwrap();
-        let folder = dir.path().join("Klyaksiki");
+        let folder = dir.path().join("Blotfolk");
         let (mut memory, ..) = Memory::open(&folder);
         fs::write(&folder, "somebody's").unwrap();
         assert_eq!(memory.save(&some()), Err(Trouble::NoAccess));
@@ -582,7 +582,7 @@ mod tests {
         let (dir, mut memory, mut kept, _) = with(text(&some()).as_bytes());
         kept.world = Some(0);
         assert_eq!(memory.save(&kept), Ok(()));
-        let names = ["klyaksiki.json.7.new", "klyaksiki.json.8.new", "my.new"];
+        let names = ["blotfolk.json.7.new", "blotfolk.json.8.new", "my.new"];
         for (name, age) in names.into_iter().zip([2, 0, 2]) {
             let file = File::create(dir.path().join(name)).unwrap();
             file.set_modified(std::time::SystemTime::now() - OLD * age)

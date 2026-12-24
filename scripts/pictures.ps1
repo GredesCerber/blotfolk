@@ -1,7 +1,7 @@
 # Redraws the pictures of the README from the made-up demo. Needs a release build.
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot -Parent)
-$exe = 'target/release/klyaksiki.exe'
+$exe = 'target/release/blotfolk.exe'
 $out = 'docs/images'
 New-Item -ItemType Directory -Force $out | Out-Null
 $jobs = @(

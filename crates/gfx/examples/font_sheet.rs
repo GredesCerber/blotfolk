@@ -98,7 +98,7 @@ fn glyph_grid((paper, ink): (Color, Color)) -> Canvas {
 
 /// A title at 2x and lines of text as they appear in the app.
 fn sample((paper, ink): (Color, Color)) -> Canvas {
-    let title = "Кляксики · Klyaksiki";
+    let title = "Кляксики · Blotfolk";
     let widest = SAMPLES.iter().map(|s| width(s)).max().unwrap_or_default();
     let mut page = Canvas::new(
         widest.max(2 * width(title)) + 16,

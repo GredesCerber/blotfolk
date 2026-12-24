@@ -2,10 +2,10 @@
 
 use std::time::{Duration, Instant};
 
+use blotfolk::app::{App, Mode};
+use blotfolk::demo::{Demo, PICTURE_TIME};
 use guild_gfx::Canvas;
 use guild_kit::Lang;
-use klyaksiki::app::{App, Mode};
-use klyaksiki::demo::{Demo, PICTURE_TIME};
 
 fn main() {
     let world = usize::from(std::env::args().nth(1).as_deref() == Some("dnd"));

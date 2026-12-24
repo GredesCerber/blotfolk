@@ -1,5 +1,5 @@
 [package]
-name = "klyaksiki"
+name = "blotfolk"
 description = "Watch Claude Code subagents work as pixel creatures in an office or a D&D guild hall"
 version.workspace = true
 edition.workspace = true
@@ -39,9 +39,9 @@ tempfile.workspace = true
 winresource.workspace = true
 
 [lib]
-name = "klyaksiki"
+name = "blotfolk"
 path = "src/lib.rs"
 
 [[bin]]
-name = "klyaksiki"
+name = "blotfolk"
 path = "src/main.rs"

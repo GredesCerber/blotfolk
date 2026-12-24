@@ -612,7 +612,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "klyaksiki"
+name = "blotfolk"
 version = "0.1.0"
 dependencies = [
  "arboard",

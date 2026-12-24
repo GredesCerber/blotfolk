@@ -1,4 +1,4 @@
-# Klyaksiki («Кляксики»)
+# Blotfolk («Кляксики»)
 
 A native Windows desktop app in Rust that shows Claude Code subagents as small pixel
 creatures living in a world: an office or a D&D guild hall, switched with one button.
@@ -11,7 +11,7 @@ Current goal, plan, decisions and next steps: [docs/STATUS.md](docs/STATUS.md). 
 
 - **Watching is read only.** The app reads `~/.claude/projects` and `~/.claude/sessions/*.json`. It
   never writes there, never changes Claude settings or hooks, never opens the `*.key` files.
-- **One file of its own,** only through `crates/app/src/memory.rs`: `%LOCALAPPDATA%\Klyaksiki\klyaksiki.json`,
+- **One file of its own,** only through `crates/app/src/memory.rs`: `%LOCALAPPDATA%\Blotfolk\blotfolk.json`,
   numbers and names of roles, never names of projects or chats. Not with `--demo` or `--home`. A file
   of a later version is never changed, a damaged one is set aside. Any new field, role, world or
   language in it needs a new version: an older exe drops what it does not know.
@@ -68,7 +68,7 @@ cargo run --release -- --demo --world dnd --shot out.png   # draw to a file, no 
 
 - Rust is pinned in `rust-toolchain.toml`. Run cargo from PowerShell on Windows: Git Bash's
   `link` shadows the MSVC linker.
-- Full CI: `scripts/ci.sh` (adds `cargo deny check`).
+- Full CI: `scripts/ci.sh` (adds `cargo deny check`); GitHub Actions runs it for every push.
 - Pictures for the README come only from `--demo` with `--shot` / `--gif`.
 
 - Looking at a world while drawing it: `cargo run -p guild-office --example look_office -- <folder>`
@@ -77,7 +77,7 @@ cargo run --release -- --demo --world dnd --shot out.png   # draw to a file, no 
 
 ## Conventions
 
-- The program, its package and the window are called Klyaksiki / «Кляксики». The inner crates keep
+- The program, its package and the window are called Blotfolk, in Russian «Кляксики». The inner crates keep
   the prefix `guild-`: they are never published. The repository folder on the owner's laptop is
   still `agent-guild`.
 - Code, comments, commits in English (Conventional Commits). The interface has Russian and

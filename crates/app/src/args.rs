@@ -8,9 +8,9 @@ use guild_kit::Lang;
 pub const WORLDS: [&str; 2] = ["office", "dnd"];
 
 pub const HELP: &str = "\
-klyaksiki: watch Claude Code subagents work
+blotfolk: watch Claude Code subagents work
 
-USAGE: klyaksiki [OPTIONS]
+USAGE: blotfolk [OPTIONS]
 
   --demo               made-up agents instead of this computer's
   --world <name>       office or dnd (without it: the one chosen last, at first the office)
@@ -33,7 +33,7 @@ Pictures without a window:
 Keys: Tab switches the world, W goes to the chat that waits for you, B board, N new task, H history,
 L language, Esc closes, Space pauses a replay, F1 explains the signs, F11 fills the screen.
 The app only reads the files of Claude Code and never connects to the network. It writes one
-small file of its own, klyaksiki.json in %LOCALAPPDATA%\\Klyaksiki: the last world and language,
+small file of its own, blotfolk.json in %LOCALAPPDATA%\\Blotfolk: the last world and language,
 the place of the window, how many good runs of each role began on each day. Not with --demo,
 --home, --shot or --gif.
 ";
@@ -142,7 +142,7 @@ pub fn parse(list: impl IntoIterator<Item = String>) -> Result<Parsed, String> {
             "-h" | "--help" => return Ok(Parsed::Say(HELP.to_string())),
             "-V" | "--version" => {
                 return Ok(Parsed::Say(format!(
-                    "klyaksiki {}",
+                    "blotfolk {}",
                     env!("CARGO_PKG_VERSION")
                 )));
             }

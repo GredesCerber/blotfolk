@@ -1,10 +1,10 @@
-# Кляксики · Klyaksiki
+# Blotfolk
 
 **Watch your Claude Code subagents work.** Every subagent on this computer becomes a small
 pixel creature: it comes in through the door, goes to the library to read, to the forge to run
 commands, to a desk to write, brings the result to its chat and goes home. Two worlds, one
-button: an **office** and a **D&D guild hall**. *Klyaksiki* is Russian for little ink blots, which is
-what the creatures are.
+button: an **office** and a **D&D guild hall**. The creatures are ink blots, hence the name; in
+Russian they are «Кляксики».
 
 ![The office turns into the guild hall](docs/images/both-worlds.gif)
 
@@ -53,10 +53,10 @@ All pictures show made-up agents (`--demo`).
 ## Use
 
 ```
-klyaksiki                 your agents, live
-klyaksiki --demo          made-up agents, to have a look
-klyaksiki --world dnd     start in the guild hall
-klyaksiki --help          everything else, also pictures and GIFs without a window
+blotfolk                 your agents, live
+blotfolk --demo          made-up agents, to have a look
+blotfolk --world dnd     start in the guild hall
+blotfolk --help          everything else, also pictures and GIFs without a window
 ```
 
 Keys: `W` goes to the chat that waits for you, `B` board, `N` new task, `Tab` switches the world, `H` history, `L` language (Russian / English), `Esc` goes back,
@@ -66,10 +66,10 @@ Keys: `W` goes to the chat that waits for you, `B` board, `N` new task, `Tab` sw
 
 - **It watches by reading.** `~/.claude/projects` (transcripts) and `~/.claude/sessions` (which
   chats are open). It never changes them, Claude's settings or hooks.
-- **It writes one small file of its own**, `%LOCALAPPDATA%\Klyaksiki\klyaksiki.json`: the last world
+- **It writes one small file of its own**, `%LOCALAPPDATA%\Blotfolk\blotfolk.json`: the last world
   and language, the place of the window, and how many good runs of each role began on each day.
   Numbers only, no names of projects or chats. Delete it any time; with `--demo` it is not touched.
-  A damaged file is kept next to it as `klyaksiki.json.damaged`. The only other files are the
+  A damaged file is kept next to it as `blotfolk.json.damaged`. The only other files are the
   pictures you ask for with `--shot` and `--gif`.
 - **What it shows by itself:** names of projects and chats, roles, short task names, kinds of
   actions, models, times and token counts. Texts of prompts, commands and files are never shown.
@@ -86,7 +86,7 @@ Keys: `W` goes to the chat that waits for you, `B` board, `N` new task, `Tab` sw
 Rust is pinned in `rust-toolchain.toml`.
 
 ```
-cargo build --release             # target/release/klyaksiki.exe
+cargo build --release             # target/release/blotfolk.exe
 pwsh -File scripts/check.ps1      # format, lint, tests
 pwsh -File scripts/pictures.ps1   # redraw the pictures above
 ```

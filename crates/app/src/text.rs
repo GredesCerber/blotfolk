@@ -390,7 +390,7 @@ static EN: Labels = Labels {
     keys_2: "L language · Esc back · F11 full screen",
     loading: "Loading…",
     no_replay: "The record cannot be read",
-    name: "Klyaksiki",
+    name: "Blotfolk",
     lost: "Reading has stopped: please restart the app",
     memory_damaged: "The settings file was damaged: it is set aside, a new one is begun",
     memory_later: "The settings are from a later version: they stay as they are",

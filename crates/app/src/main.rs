@@ -2,9 +2,9 @@
 
 use std::process::ExitCode;
 
+use blotfolk::args::{self, Parsed};
+use blotfolk::{host, shot};
 use guild_kit::Lang;
-use klyaksiki::args::{self, Parsed};
-use klyaksiki::{host, shot};
 
 fn main() -> ExitCode {
     let has_console = attach_console();
@@ -23,7 +23,7 @@ fn main() -> ExitCode {
         return match shot::draw(&args, args.lang.unwrap_or_else(system_language)) {
             Ok(()) => ExitCode::SUCCESS,
             Err(problem) => {
-                eprintln!("klyaksiki: {problem}");
+                eprintln!("blotfolk: {problem}");
                 ExitCode::FAILURE
             }
         };
@@ -34,7 +34,7 @@ fn main() -> ExitCode {
         if std::thread::current().name() == Some("main") {
             tell(&info.to_string(), has_console);
         } else {
-            eprintln!("klyaksiki: {info}");
+            eprintln!("blotfolk: {info}");
         }
     }));
     match host::run(&args, system_language()) {
@@ -48,7 +48,7 @@ fn main() -> ExitCode {
 
 /// Reports a problem where the person can see it: in the terminal or in a small box.
 fn tell(problem: &str, has_console: bool) {
-    eprintln!("klyaksiki: {problem}");
+    eprintln!("blotfolk: {problem}");
     if !has_console {
         message_box(problem);
     }
@@ -82,7 +82,7 @@ fn attach_console() -> bool {
 fn message_box(text: &str) {
     use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MessageBoxW};
     let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain([0]).collect() };
-    let (text, title) = (wide(text), wide("Klyaksiki"));
+    let (text, title) = (wide(text), wide("Blotfolk"));
     // SAFETY: both strings end with a zero and live until the call returns.
     unsafe {
         MessageBoxW(

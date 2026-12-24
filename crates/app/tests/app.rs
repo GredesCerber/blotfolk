@@ -1,18 +1,18 @@
 //! The whole app without a window: clicks, panels, replay, both worlds.
 
+use blotfolk::app::{App, Edit, Input, Key, MIN_SIZE, Mode, Only, Pace, Request};
+use blotfolk::args::Panel;
+use blotfolk::demo::{Demo, LOOP, PICTURE_TIME};
+use blotfolk::feed::Order;
+use blotfolk::open::Target;
+use blotfolk::report::Report;
+use blotfolk::ui::Command;
 use guild_claude::Who;
 use guild_core::event::*;
 use guild_core::model::Filter;
 use guild_core::stage::ActorId;
 use guild_gfx::Canvas;
 use guild_kit::Lang;
-use klyaksiki::app::{App, Edit, Input, Key, MIN_SIZE, Mode, Only, Pace, Request};
-use klyaksiki::args::Panel;
-use klyaksiki::demo::{Demo, LOOP, PICTURE_TIME};
-use klyaksiki::feed::Order;
-use klyaksiki::open::Target;
-use klyaksiki::report::Report;
-use klyaksiki::ui::Command;
 
 struct Show {
     app: App,
@@ -133,7 +133,7 @@ fn a_click_on_an_actor_opens_its_card() {
 }
 
 fn scene_corner() -> (i32, i32) {
-    let area = klyaksiki::ui::scene_area(MIN_SIZE.0, MIN_SIZE.1);
+    let area = blotfolk::ui::scene_area(MIN_SIZE.0, MIN_SIZE.1);
     (
         area.x + (area.w - guild_core::layout::WIDTH) / 2,
         area.y + (area.h - guild_core::layout::HEIGHT) / 2,

@@ -13,17 +13,17 @@ use std::fs;
 use std::path::Path;
 use std::process::ExitCode;
 
+use blotfolk::app::{App, Edit, Input, Key, Mode, Request};
+use blotfolk::demo::{Demo, PICTURE_TIME};
+use blotfolk::edit::Move;
+use blotfolk::feed::Order;
+use blotfolk::fit::Fit;
+use blotfolk::open::Target;
 use guild_core::event::{Door, Event, EventKind, Millis, Whereabouts};
 use guild_gfx::Canvas;
 use guild_gfx::canvas::rgb;
 use guild_gfx::export::save_png;
 use guild_kit::Lang;
-use klyaksiki::app::{App, Edit, Input, Key, Mode, Request};
-use klyaksiki::demo::{Demo, PICTURE_TIME};
-use klyaksiki::edit::Move;
-use klyaksiki::feed::Order;
-use klyaksiki::fit::Fit;
-use klyaksiki::open::Target;
 
 struct Walk {
     app: App,
