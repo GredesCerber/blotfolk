@@ -16,6 +16,7 @@ use guild_kit::{Lang, World};
 use crate::args::Panel;
 use crate::edit::{Move, TextField};
 use crate::feed::Order;
+use crate::memory::Trouble;
 use crate::open::{Problem, Target};
 use crate::report::{Link, Report, Tone};
 use crate::text::labels;
@@ -159,6 +160,8 @@ const WIPE: f32 = 0.7;
 
 /// How long a short message stays.
 const NOTICE: f32 = 5.0;
+/// The same for one that comes by itself: nobody waits for it.
+const UNASKED: f32 = 15.0;
 
 /// The list of projects keeps its order while the mouse moves over it, and for so long after.
 const HELD: Millis = 5_000;
@@ -982,6 +985,17 @@ impl App {
             Problem::NoClaude => self.say(label.no_program),
             Problem::Other(why) => self.say(&format!("{}: {why}", label.not_opened)),
         }
+    }
+
+    /// Tells that something will not be remembered.
+    pub fn forgets(&mut self, trouble: Trouble) {
+        let label = labels(self.lang);
+        let text = match trouble {
+            Trouble::Damaged => label.memory_damaged,
+            Trouble::Later => label.memory_later,
+            Trouble::NoAccess => label.memory_shut,
+        };
+        self.notice = Some((text.to_string(), UNASKED));
     }
 
     /// Shows a short message for a few seconds.

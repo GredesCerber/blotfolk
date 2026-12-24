@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
 use crate::event::{
-    Action, AgentId, AgentIntro, ChatId, ChatState, Event, EventKind, Millis, Outcome, Role,
+    Action, AgentId, AgentIntro, ChatId, ChatState, Day, Event, EventKind, Millis, Outcome, Role,
     Tokens, Whereabouts,
 };
 
@@ -145,6 +145,20 @@ impl Skill {
     }
 }
 
+/// Good runs of every role by the day they ended.
+pub type Past = BTreeMap<Day, [u32; Role::ALL.len()]>;
+
+/// Takes the larger number of every day. The transcripts of a day only become fewer, so a
+/// day that was counted twice is still counted once, in any order.
+pub fn merge(into: &mut Past, other: &Past) {
+    for (day, runs) in other {
+        let mine = into.entry(*day).or_default();
+        for (mine, runs) in mine.iter_mut().zip(runs) {
+            *mine = (*mine).max(*runs);
+        }
+    }
+}
+
 /// A project with its chats, for the list on the left.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProjectRow {
@@ -160,7 +174,12 @@ pub struct ProjectRow {
 pub struct Guild {
     pub chats: BTreeMap<ChatId, Chat>,
     pub agents: BTreeMap<AgentId, Agent>,
-    veterans: [u32; Role::ALL.len()],
+    /// Runs from before the watched period whose transcripts are still there.
+    veterans: Past,
+    /// The same as it was known in earlier days: some of the transcripts are deleted now.
+    remembered: Past,
+    /// Both together, a sum for every role.
+    base: [u32; Role::ALL.len()],
     /// Good runs that were let go of by [`Guild::forget`].
     forgotten: BTreeMap<AgentId, Role>,
     /// Projects in the order they appeared; the position picks the banner colour.
@@ -276,7 +295,33 @@ impl Guild {
                     a.ended = Some((at.max(a.started), *outcome));
                 }
             }
-            EventKind::Veteran { role, runs } => self.veterans[role.index()] = *runs,
+            EventKind::Veteran { role, day, runs } => {
+                self.veterans.entry(*day).or_default()[role.index()] = *runs;
+                self.add_up();
+            }
+        }
+    }
+
+    /// Adds what is known from earlier days, so that a level does not fall with the
+    /// transcripts.
+    pub fn remember(&mut self, past: &Past) {
+        merge(&mut self.remembered, past);
+        self.add_up();
+    }
+
+    /// Everything known about the runs before the watched period.
+    pub fn past(&self) -> Past {
+        let mut past = self.remembered.clone();
+        merge(&mut past, &self.veterans);
+        past
+    }
+
+    fn add_up(&mut self) {
+        self.base = [0; Role::ALL.len()];
+        for runs in self.past().values() {
+            for (sum, runs) in self.base.iter_mut().zip(runs) {
+                *sum = sum.saturating_add(*runs);
+            }
         }
     }
 
@@ -348,7 +393,7 @@ impl Guild {
             .filter(|a| a.intro.role == role && a.outcome().is_some_and(Outcome::is_good))
             .count() as u32;
         let gone = self.forgotten.values().filter(|r| **r == role).count() as u32;
-        Skill::from_runs(self.veterans[role.index()] + gone + live)
+        Skill::from_runs(self.base[role.index()].saturating_add(gone + live))
     }
 
     /// Lets go of runs that ended before `since`; their work still counts as experience.
@@ -658,8 +703,52 @@ mod tests {
         assert!(g.agents.contains_key(&B), "still works");
         assert_eq!(g.skill(Role::Scout), before);
         let role = Role::Scout;
-        g.apply(&Event::new(400, EventKind::Veteran { role, runs: 5 }));
+        let (day, runs) = (0, 5);
+        g.apply(&Event::new(400, EventKind::Veteran { role, day, runs }));
         assert_eq!(g.skill(role).runs, 6, "a new base does not undo the work");
+    }
+
+    #[test]
+    fn a_level_does_not_fall_with_the_transcripts() {
+        let role = Role::Scout;
+        let veteran = |day, runs| Event::new(1, EventKind::Veteran { role, day, runs });
+        let one = |day, runs| {
+            let mut past = Past::new();
+            past.entry(day).or_insert([0; Role::ALL.len()])[role.index()] = runs;
+            past
+        };
+        let mut g = Guild::new();
+        g.remember(&one(10, 6));
+        assert_eq!(g.skill(role).runs, 6, "nothing is read yet");
+        g.apply(&veteran(10, 2));
+        assert_eq!(g.skill(role).runs, 6, "most of that day is deleted");
+        g.apply(&veteran(11, 3));
+        assert_eq!(g.skill(role).runs, 9, "a new day counts at once");
+        g.apply(&veteran(10, 8));
+        assert_eq!(g.skill(role).runs, 11, "more than was known");
+        g.apply(&veteran(11, 0));
+        assert_eq!(g.skill(role).runs, 8, "the only ones of a day went on");
+        // What is written down can be read again and again.
+        let past = g.past();
+        g.remember(&past);
+        g.remember(&past);
+        assert_eq!(g.past(), past);
+        assert_eq!(g.skill(role).runs, 8);
+    }
+
+    #[test]
+    fn two_counts_of_the_past_agree_in_any_order() {
+        let roles = |a, b| [a, b, 0, 0, 0, 0, 0, 0];
+        let a = Past::from([(1, roles(3, 0)), (2, roles(1, 1))]);
+        let b = Past::from([(2, roles(0, 4)), (3, roles(2, 2))]);
+        let (mut ab, mut ba) = (a.clone(), b.clone());
+        merge(&mut ab, &b);
+        merge(&mut ba, &a);
+        assert_eq!(ab, ba);
+        let both = [(1, roles(3, 0)), (2, roles(1, 4)), (3, roles(2, 2))];
+        assert_eq!(ab, Past::from(both));
+        merge(&mut ab, &a);
+        assert_eq!(ab, ba);
     }
 
     #[test]

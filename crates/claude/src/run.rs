@@ -3,7 +3,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use guild_core::event::{AgentId, AgentIntro, ChatId, Event, EventKind, Millis, Outcome, Role};
+use guild_core::event::{
+    AgentId, AgentIntro, ChatId, Day, Event, EventKind, Millis, Outcome, Role,
+};
 
 use crate::activity::Last;
 use crate::feed::{Feed, Source, Stamp};
@@ -28,8 +30,8 @@ const PEEK: u64 = 64 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
-    /// Ended before the watched period. `Some`: counted as experience of a role.
-    Old(Option<Role>),
+    /// Ended before the watched period. `Some`: counted as experience of a role on a day.
+    Old(Option<(Day, Role)>),
     /// To be read and watched.
     Open,
     /// Read to the end and its end was told.

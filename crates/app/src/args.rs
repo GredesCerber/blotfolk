@@ -4,14 +4,17 @@ use std::path::PathBuf;
 
 use guild_kit::Lang;
 
+/// Names of the worlds here and in the app's own file.
+pub const WORLDS: [&str; 2] = ["office", "dnd"];
+
 pub const HELP: &str = "\
 agent-guild: watch Claude Code subagents work
 
 USAGE: agent-guild [OPTIONS]
 
   --demo               made-up agents instead of this computer's
-  --world <name>       office (default) or dnd
-  --lang <ru|en>       language; the system language by default
+  --world <name>       office or dnd; the one seen last by default
+  --lang <ru|en>       language; the one used last or the system's by default
   --home <folder>      Claude Code folder (default: $CLAUDE_CONFIG_DIR or ~/.claude)
 
 Pictures without a window:
@@ -29,8 +32,10 @@ Pictures without a window:
 
 Keys: Tab switches the world, W goes to the chat that waits for you, B board, N new task, H history,
 L language, Esc closes, Space pauses a replay, F1 explains the signs, F11 fills the screen.
-The app only reads files, never writes any (except --shot and --gif) and never
-connects to the network.
+The app only reads the files of Claude Code and never connects to the network. It writes one
+small file of its own, klyaksiki.json in %LOCALAPPDATA%\\Klyaksiki: the last world and language,
+the place of the window, how many runs of each role ended well on each day. Not with --demo,
+--home, --shot or --gif.
 ";
 
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
@@ -50,7 +55,7 @@ pub enum Panel {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Args {
     pub demo: bool,
-    pub world: usize,
+    pub world: Option<usize>,
     pub lang: Option<Lang>,
     pub home: Option<PathBuf>,
     pub shot: Option<PathBuf>,
@@ -67,7 +72,7 @@ impl Default for Args {
     fn default() -> Self {
         Self {
             demo: false,
-            world: 0,
+            world: None,
             lang: None,
             home: None,
             shot: None,
@@ -97,11 +102,9 @@ pub fn parse(list: impl IntoIterator<Item = String>) -> Result<Parsed, String> {
         match name.as_str() {
             "--demo" => args.demo = true,
             "--world" => {
-                args.world = match value()?.as_str() {
-                    "office" => 0,
-                    "dnd" | "d&d" => 1,
-                    other => return Err(format!("unknown world: {other}")),
-                }
+                let name = value()?.replace('&', "n");
+                let world = WORLDS.iter().position(|w| *w == name);
+                args.world = Some(world.ok_or(format!("unknown world: {name}"))?);
             }
             "--lang" => {
                 args.lang = Some(match value()?.as_str() {
@@ -171,7 +174,7 @@ mod tests {
             panic!("should parse");
         };
         assert!(a.demo);
-        assert_eq!((a.world, a.at, a.size), (1, 12.5, (960, 540)));
+        assert_eq!((a.world, a.at, a.size), (Some(1), 12.5, (960, 540)));
         assert_eq!(a.shot, Some("a.png".into()));
     }
 

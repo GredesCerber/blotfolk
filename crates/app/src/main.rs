@@ -19,9 +19,8 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let lang = args.lang.unwrap_or_else(system_language);
     if args.shot.is_some() || args.gif.is_some() {
-        return match shot::draw(&args, lang) {
+        return match shot::draw(&args, args.lang.unwrap_or_else(system_language)) {
             Ok(()) => ExitCode::SUCCESS,
             Err(problem) => {
                 eprintln!("agent-guild: {problem}");
@@ -38,7 +37,7 @@ fn main() -> ExitCode {
             eprintln!("agent-guild: {info}");
         }
     }));
-    match host::run(&args, lang) {
+    match host::run(&args, system_language()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(problem) => {
             tell(&problem, has_console);

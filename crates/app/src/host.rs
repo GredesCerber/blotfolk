@@ -5,6 +5,7 @@ use std::num::NonZeroU32;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use guild_core::event::{Event, EventKind, day_of};
 use guild_gfx::Canvas;
 use guild_gfx::canvas::Rect;
 use guild_kit::Lang;
@@ -21,7 +22,9 @@ use crate::args::Args;
 use crate::demo::Demo;
 use crate::edit::Move;
 use crate::feed::{self, Feed, Message};
-use crate::fit::{self, Fit};
+use crate::fit::{self, Fit, Place};
+use crate::keeper::Keeper;
+use crate::memory::{self, Memory};
 
 /// Until the first records are read people appear at their places instead of walking in,
 /// but not longer than this.
@@ -31,11 +34,26 @@ const HAND: Duration = Duration::from_millis(16);
 /// How often a hidden window takes new events.
 const HIDDEN: Duration = Duration::from_secs(2);
 
-pub fn run(args: &Args, lang: Lang) -> Result<(), String> {
+/// `system` is the language of the system.
+pub fn run(args: &Args, system: Lang) -> Result<(), String> {
     let now = feed::now();
     let mode = if args.demo { Mode::Demo } else { Mode::Live };
-    let mut app = App::new(mode, args.world, lang, now, feed::local_offset());
+    // Made-up agents and somebody else's records leave no traces in the person's levels.
+    let is_own = !args.demo && args.home.is_none();
+    let opened = memory::folder().filter(|_| is_own);
+    let opened = opened.map(|folder| Memory::open(&folder, day_of(now)));
+    let kept = opened.as_ref().map(|(_, kept, _)| kept);
+    let world = args.world.or(kept.and_then(|k| k.world)).unwrap_or(0);
+    let lang = args.lang.or(kept.and_then(|k| k.lang)).unwrap_or(system);
+    let mut app = App::new(mode, world, lang, now, feed::local_offset());
     app.is_new_here = true;
+    let keeper = opened.map(|(memory, kept, trouble)| {
+        app.guild.remember(&kept.past);
+        if let Some(trouble) = trouble {
+            app.forgets(trouble);
+        }
+        Keeper::new(memory, kept, (world, lang), trouble)
+    });
     let feed = if args.demo {
         let demo = Demo::new(now, lang);
         app.begin(&demo.past());
@@ -50,6 +68,8 @@ pub fn run(args: &Args, lang: Lang) -> Result<(), String> {
     let mut host = Host {
         app,
         feed,
+        keeper,
+        is_moved: false,
         context,
         screen: None,
         started: Instant::now(),
@@ -72,11 +92,17 @@ struct Screen {
     fit: Fit,
     size: PhysicalSize<u32>,
     mouse: PhysicalPosition<f64>,
+    /// It has to be maximised as soon as it is shown.
+    is_maximized: bool,
 }
 
 struct Host {
     app: App,
     feed: Option<Feed>,
+    /// `None`: nothing is remembered, as in the demo.
+    keeper: Option<Keeper>,
+    /// The window was moved or resized since its place was looked at.
+    is_moved: bool,
     context: Context<OwnedDisplayHandle>,
     screen: Option<Screen>,
     started: Instant,
@@ -117,7 +143,18 @@ impl Host {
             .or_else(|| events.available_monitors().next());
         let screen: (u32, u32) = monitor.as_ref().map_or((1920, 1080), |m| m.size().into());
         let (w, h) = fit::first_size(screen.0, screen.1);
-        let size: PhysicalSize<u32> = PhysicalSize::new(w, h);
+        let screens: Vec<Rect> = events
+            .available_monitors()
+            .map(|m| {
+                let (at, size) = (m.position(), m.size());
+                Rect::new(at.x, at.y, size.width as i32, size.height as i32)
+            })
+            .collect();
+        let last = self.keeper.as_ref().and_then(Keeper::window);
+        let last = last.and_then(|place| fit::reachable(place, &screens));
+        let size: PhysicalSize<u32> = last.map_or(PhysicalSize::new(w, h), |p| {
+            PhysicalSize::new(p.width, p.height)
+        });
         let mut attributes = Window::default_attributes()
             .with_title("Agent Guild")
             .with_inner_size(size)
@@ -127,7 +164,9 @@ impl Host {
             // Appearing must not take the keyboard away from whoever is typing.
             .with_active(false)
             .with_visible(false);
-        if let Some(m) = monitor {
+        if let Some(place) = last {
+            attributes = attributes.with_position(PhysicalPosition::new(place.x, place.y));
+        } else if let Some(m) = monitor {
             let (at, all) = (m.position(), m.size());
             attributes = attributes.with_position(PhysicalPosition::new(
                 at.x + (all.width as i32 - size.width as i32) / 2,
@@ -149,7 +188,40 @@ impl Host {
             fit,
             size,
             mouse: PhysicalPosition::default(),
+            is_maximized: last.is_some_and(|p| p.is_maximized),
         })
+    }
+
+    /// Looks where the window stands. Not from an event: in the middle of maximising the
+    /// window already has the new place but is not yet called maximised.
+    fn look_at_place(&mut self) {
+        self.is_moved = false;
+        let (Some(keeper), Some(screen)) = (&mut self.keeper, &self.screen) else {
+            return;
+        };
+        let window = &screen.window;
+        if window.is_minimized() == Some(true) || window.fullscreen().is_some() {
+            return;
+        }
+        let before = keeper.window();
+        if window.is_maximized() {
+            // It returns to the place it had before.
+            if let Some(place) = before {
+                keeper.place(Place {
+                    is_maximized: true,
+                    ..place
+                });
+            }
+        } else if let Ok(at) = window.outer_position() {
+            let size = window.inner_size();
+            keeper.place(Place {
+                x: at.x,
+                y: at.y,
+                width: size.width,
+                height: size.height,
+                is_maximized: false,
+            });
+        }
     }
 
     /// Takes new events and moves the stage.
@@ -173,12 +245,23 @@ impl Host {
                 Message::Said(who, report) => self.app.read(who, report),
             }
         }
+        let is_counted = |e: &Event| matches!(e.kind, EventKind::Veteran { .. });
+        let has_past = fresh.iter().any(is_counted);
         if !self.settled && !fresh.is_empty() {
             self.app.begin(&fresh);
             fresh.clear();
         }
         self.settled |= ready || self.app.mode == Mode::Demo || self.started.elapsed() > ARRIVAL;
         self.app.update(now, dt, &fresh);
+        if let Some(keeper) = &mut self.keeper {
+            keeper.look((self.app.world, self.app.lang), instant);
+            if has_past {
+                keeper.count(self.app.guild.past(), instant);
+            }
+            if let Some(trouble) = keeper.tick(instant, day_of(now)) {
+                self.app.forgets(trouble);
+            }
+        }
     }
 
     /// Moves the stage and draws it.
@@ -366,8 +449,13 @@ impl ApplicationHandler for Host {
                 // The first picture is ready before the window appears.
                 self.frame();
                 window.set_visible(true);
+                // The place to return to, before it is maximised.
+                self.look_at_place();
                 if let Some(screen) = &mut self.screen {
                     screen.shown = None;
+                    if screen.is_maximized {
+                        window.set_maximized(true);
+                    }
                 }
                 window.request_redraw();
             }
@@ -384,7 +472,15 @@ impl ApplicationHandler for Host {
         };
         match event {
             WindowEvent::CloseRequested => events.exit(),
+            WindowEvent::Moved(_) => self.is_moved = true,
+            // Left for something else: the laptop may be shut down next.
+            WindowEvent::Focused(false) => {
+                if let Some(keeper) = &mut self.keeper {
+                    keeper.write_soon(Instant::now());
+                }
+            }
             WindowEvent::Resized(size) => {
+                self.is_moved = true;
                 screen.resize(size);
                 self.next = Instant::now();
             }
@@ -454,10 +550,22 @@ impl ApplicationHandler for Host {
         }
     }
 
+    fn exiting(&mut self, _: &ActiveEventLoop) {
+        self.look_at_place();
+        if let Some(keeper) = &mut self.keeper {
+            // The window is gone: there is nobody to tell.
+            keeper.look((self.app.world, self.app.lang), Instant::now());
+            keeper.save(Instant::now(), day_of(feed::now()));
+        }
+    }
+
     fn about_to_wait(&mut self, events: &ActiveEventLoop) {
         if self.problem.is_some() {
             events.exit();
             return;
+        }
+        if self.is_moved {
+            self.look_at_place();
         }
         let hidden = self
             .screen

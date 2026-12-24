@@ -52,6 +52,37 @@ pub fn first_size(width: u32, height: u32) -> (u32, u32) {
     (size(MIN_SIZE.0), size(MIN_SIZE.1))
 }
 
+/// Where the window stands on the screen when it is neither maximised nor minimised: the
+/// corner of its frame and the size inside of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Place {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub is_maximized: bool,
+}
+
+/// The place, if the mouse can still get hold of the title bar there: the screen of
+/// yesterday may be gone. Not larger than that screen.
+pub fn reachable(place: Place, screens: &[Rect]) -> Option<Place> {
+    /// So much of the title bar has to be seen.
+    const HANDLE: (i64, i64) = (120, 32);
+    let (x, y) = (i64::from(place.x), i64::from(place.y));
+    let on = |s: &&Rect| {
+        let (left, right) = (i64::from(s.x), i64::from(s.right()));
+        let seen = (x + i64::from(place.width)).min(right) - x.max(left);
+        seen >= HANDLE.0 && y >= i64::from(s.y) && y + HANDLE.1 <= i64::from(s.bottom())
+    };
+    let screen = screens.iter().find(on)?;
+    let fit = |n: u32, min: i32, max: i32| n.clamp(min as u32, max.max(min) as u32);
+    Some(Place {
+        width: fit(place.width, MIN_SIZE.0, screen.w),
+        height: fit(place.height, MIN_SIZE.1, screen.h),
+        ..place
+    })
+}
+
 fn cells(count: usize, scale: f64, limit: i32) -> Vec<Cell> {
     let last = (limit - 1).max(0) as usize;
     (0..count)
@@ -199,6 +230,37 @@ mod tests {
         assert_eq!(first_size(1920, 1080), (1280, 720));
         assert_eq!(first_size(2880, 1620), (1920, 1080));
         assert_eq!(first_size(800, 600), (688, 387));
+    }
+
+    #[test]
+    fn a_window_opens_only_where_it_can_be_reached() {
+        let at = |x, y, width, height| Place {
+            x,
+            y,
+            width,
+            height,
+            is_maximized: false,
+        };
+        let one = [Rect::new(0, 0, 1920, 1080)];
+        let two = [one[0], Rect::new(-1366, 200, 1366, 768)];
+        let good = at(100, 50, 1280, 720);
+        assert_eq!(reachable(good, &one), Some(good));
+        let left = at(-1300, 220, 1280, 720);
+        assert_eq!(reachable(left, &two), Some(left));
+        assert_eq!(reachable(left, &one), None, "the second screen is gone");
+        // Partly outside is fine as long as there is something to take it by.
+        assert!(reachable(at(1700, 900, 1280, 720), &one).is_some());
+        assert_eq!(reachable(at(1850, 900, 1280, 720), &one), None);
+        assert_eq!(reachable(at(100, 1070, 1280, 720), &one), None);
+        assert_eq!(reachable(at(100, -40, 1280, 720), &one), None);
+        // What Windows says about a minimised window.
+        assert_eq!(reachable(at(-32_000, -32_000, 160, 28), &one), None);
+        assert_eq!(reachable(at(i32::MAX, i32::MAX, u32::MAX, 1), &one), None);
+        assert_eq!(reachable(good, &[]), None);
+        let odd = reachable(at(0, 0, 1, u32::MAX), &one);
+        assert_eq!(odd, None, "nothing to take it by");
+        let odd = reachable(at(0, 0, 200, u32::MAX), &one);
+        assert_eq!(odd, Some(at(0, 0, 640, 1080)));
     }
 
     #[test]

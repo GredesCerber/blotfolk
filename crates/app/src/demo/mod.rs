@@ -341,7 +341,8 @@ pub fn past(start: Millis, lang: Lang) -> Vec<Event> {
     let mut out = Vec::new();
     let first = start - 8 * 3_600 * SECOND;
     for (role, runs) in VETERANS {
-        out.push(Event::new(first, EventKind::Veteran { role, runs }));
+        let day = day_of(first);
+        out.push(Event::new(first, EventKind::Veteran { role, day, runs }));
     }
     for (n, chat) in CHATS.iter().enumerate() {
         let title = match lang {

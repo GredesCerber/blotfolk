@@ -339,11 +339,20 @@ pub enum EventKind {
         agent: AgentId,
         outcome: Outcome,
     },
-    /// Runs of a role finished before the watched period; the base of its level.
+    /// So many good runs of a role ended on this day, before the watched period. The
+    /// base of its level.
     Veteran {
         role: Role,
+        day: Day,
         runs: u32,
     },
+}
+
+/// A day by universal time, counted from the first one of 1970.
+pub type Day = i64;
+
+pub fn day_of(at: Millis) -> Day {
+    at.div_euclid(24 * 3_600_000)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -86,6 +86,9 @@ pub struct Labels {
     pub loading: &'static str,
     pub no_replay: &'static str,
     pub lost: &'static str,
+    pub memory_damaged: &'static str,
+    pub memory_later: &'static str,
+    pub memory_shut: &'static str,
     pub welcome: &'static str,
     pub welcome_demo: &'static str,
     pub chats_alone: &'static str,
@@ -215,6 +218,9 @@ static RU: Labels = Labels {
     loading: "Загружаю…",
     no_replay: "Запись не читается",
     lost: "Чтение остановилось: откройте программу заново",
+    memory_damaged: "Файл настроек был повреждён: он отложен, начат новый",
+    memory_later: "Настройки от более новой версии: здесь они не изменятся",
+    memory_shut: "Настройки не сохраняются: нет доступа к папке программы",
     welcome: "В короне ваши чаты Claude Code, без короны их помощники. Щёлкните любого",
     welcome_demo: "Демо. В короне чаты Claude Code, без короны их помощники. Щёлкните любого",
     chats_alone: "Помощников сейчас нет: чаты работают сами",
@@ -382,6 +388,9 @@ static EN: Labels = Labels {
     loading: "Loading…",
     no_replay: "The record cannot be read",
     lost: "Reading has stopped: please restart the app",
+    memory_damaged: "The settings file was damaged: it is set aside, a new one is begun",
+    memory_later: "The settings are from a later version: they stay as they are",
+    memory_shut: "Settings are not saved: no access to the folder of the app",
     welcome: "With a crown: your Claude Code chats. Without: their helpers. Click anyone",
     welcome_demo: "Demo. With a crown: Claude Code chats. Without: their helpers. Click anyone",
     chats_alone: "No helpers now: the chats work on their own",
@@ -601,6 +610,15 @@ mod tests {
         assert_eq!(short(12_900, Lang::En), "12K");
         assert_eq!(short(1_290_000, Lang::Ru), "1,2M");
         assert_eq!(short(340_000_000, Lang::Ru), "340M");
+    }
+
+    #[test]
+    fn long_notes_fit_into_the_smallest_window() {
+        for label in [labels(Lang::Ru), labels(Lang::En)] {
+            for text in [label.memory_damaged, label.memory_later, label.memory_shut] {
+                assert!(guild_gfx::font::width(text) < 440, "{text}");
+            }
+        }
     }
 
     #[test]

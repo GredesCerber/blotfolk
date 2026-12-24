@@ -8,6 +8,8 @@ pub mod edit;
 pub mod feed;
 pub mod fit;
 pub mod host;
+pub mod keeper;
+pub mod memory;
 pub mod open;
 pub mod report;
 pub mod shot;

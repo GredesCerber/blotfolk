@@ -106,7 +106,7 @@ impl Show {
 }
 
 fn demo(args: &Args, lang: Lang) -> Show {
-    let mut app = App::new(Mode::Demo, args.world, lang, PICTURE_TIME, 0);
+    let mut app = App::new(Mode::Demo, args.world.unwrap_or(0), lang, PICTURE_TIME, 0);
     let mut demo = Demo::new(PICTURE_TIME, lang);
     let mut events = demo.past();
     events.extend(demo.poll(PICTURE_TIME));
@@ -123,7 +123,13 @@ fn demo(args: &Args, lang: Lang) -> Show {
 /// Reads this computer's transcripts once and lets everybody take their places.
 fn live(args: &Args, lang: Lang) -> io::Result<Show> {
     let now = feed::now();
-    let mut app = App::new(Mode::Live, args.world, lang, now, feed::local_offset());
+    let mut app = App::new(
+        Mode::Live,
+        args.world.unwrap_or(0),
+        lang,
+        now,
+        feed::local_offset(),
+    );
     let home = args
         .home
         .clone()

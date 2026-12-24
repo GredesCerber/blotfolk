@@ -3,7 +3,7 @@
 mod common;
 
 use common::*;
-use guild_core::event::{AgentId, EventKind, Role};
+use guild_core::event::{AgentId, EventKind, Role, day_of};
 use guild_core::model::Guild;
 use serde_json::{Value, json};
 
@@ -315,6 +315,25 @@ fn checks_are_told_with_their_result() {
 }
 
 #[test]
+fn the_only_old_run_of_a_day_goes_on() {
+    let home = Home::new();
+    let old = T0 - 40 * HOUR;
+    let run = home.agent(CHAT, "a1");
+    run.working(old).hand_back(old + 9 * SEC, "m2");
+    run.scout(old + 10 * SEC, json!({"finished": true}));
+    let mut reader = home.reader();
+    let mut guild = Guild::new();
+    let mut take = |reader: &mut guild_claude::Reader, now| {
+        reader.poll(now, PLENTY).iter().for_each(|e| guild.apply(e));
+        guild.skill(Role::Scout).runs
+    };
+    assert_eq!(take(&mut reader, T0), 1);
+    home.session(1, CHAT, "busy", T0 + MIN);
+    run.prompt(T0 + MIN).request(T0 + MIN + 10);
+    assert_eq!(take(&mut reader, T0 + MIN + SEC), 0, "nobody is left");
+}
+
+#[test]
 fn old_runs_are_counted_but_not_read() {
     let home = Home::new();
     let old = T0 - 10 * HOUR;
@@ -347,7 +366,8 @@ fn old_runs_are_counted_but_not_read() {
     let veterans = |events: &[guild_core::event::Event]| {
         let mut out = Vec::new();
         for e in events {
-            if let EventKind::Veteran { role, runs } = e.kind {
+            if let EventKind::Veteran { role, day, runs } = e.kind {
+                assert_eq!(day, day_of(old), "the day of the last write");
                 out.push((role, runs));
             }
         }
@@ -491,7 +511,8 @@ fn a_forked_chat_has_copies_of_its_agents() {
         e.kind,
         EventKind::Veteran {
             role: Role::Scout,
-            runs: 1
+            runs: 1,
+            ..
         }
     )));
 }

@@ -4,7 +4,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use guild_core::event::{AgentId, ChatId, ChatState, Event, EventKind, Millis, Role};
+use guild_core::event::{AgentId, ChatId, ChatState, Event, EventKind, Millis, Role, day_of};
+use guild_core::model::Past;
 
 use crate::chat::Chat;
 use crate::feed::{CHUNK, Feed, Stamp};
@@ -48,7 +49,7 @@ pub struct Reader {
     pub(crate) journals: HashMap<Arc<Path>, Journal>,
     /// Old runs whose metas were not read yet. `None`: all counted and told.
     uncounted: Option<Vec<AgentId>>,
-    veterans: [u32; Role::ALL.len()],
+    veterans: Past,
 }
 
 impl Reader {
@@ -73,7 +74,7 @@ impl Reader {
             open: Vec::new(),
             journals: HashMap::new(),
             uncounted: Some(Vec::new()),
-            veterans: [0; Role::ALL.len()],
+            veterans: Past::new(),
         }
     }
 
@@ -205,13 +206,17 @@ impl Reader {
                 }
             }
             told_until = run.is_started().then_some(run.track.last_at);
-            if let Stage::Old(Some(role)) = run.stage {
+            if let Stage::Old(Some((day, role))) = run.stage {
                 // It is an agent now and must not count twice.
                 run.stage = Stage::Old(None);
-                if let Some(runs) = self.veterans.get_mut(role.index()) {
-                    *runs = runs.saturating_sub(1);
+                if let Some(runs) = self.veterans.get_mut(&day) {
+                    runs[role.index()] = runs[role.index()].saturating_sub(1);
+                    if self.uncounted.is_none() {
+                        let runs = runs[role.index()];
+                        let gone_on = EventKind::Veteran { role, day, runs };
+                        out.push(Event::new(self.since, gone_on));
+                    }
                 }
-                self.tell_veterans(role, out);
             }
             if same {
                 self.watch(id, found.stamp);
@@ -284,24 +289,24 @@ impl Reader {
             let journal = run.flow.as_ref().and_then(|f| self.journals.get(f));
             if run.looks_done() || journal.is_some_and(|j| j.done.contains(&id)) {
                 let role = run.role(journal.and_then(|j| j.notes.get(&id)));
-                if let Some(runs) = self.veterans.get_mut(role.index()) {
-                    *runs += 1;
-                }
-                run.stage = Stage::Old(Some(role));
+                let day = day_of(run.written());
+                self.veterans.entry(day).or_default()[role.index()] += 1;
+                run.stage = Stage::Old(Some((day, role)));
             }
         }
         if rest == 0 {
             self.uncounted = None;
-            for role in Role::ALL {
-                self.tell_veterans(role, out);
+            for (day, counted) in &self.veterans {
+                for role in Role::ALL {
+                    let (day, runs) = (*day, counted[role.index()]);
+                    if runs > 0 {
+                        out.push(Event::new(
+                            self.since,
+                            EventKind::Veteran { role, day, runs },
+                        ));
+                    }
+                }
             }
-        }
-    }
-
-    fn tell_veterans(&self, role: Role, out: &mut Vec<Event>) {
-        let runs = self.veterans.get(role.index()).copied().unwrap_or(0);
-        if self.uncounted.is_none() && runs > 0 {
-            out.push(Event::new(self.since, EventKind::Veteran { role, runs }));
         }
     }
 
