@@ -1,6 +1,6 @@
 // Independent count of Claude Code subagent runs over the 24 hours before a moment.
 //
-//   node count.mjs [--until <ISO time>] [--json <file>]
+//   node scripts/count.mjs [--until <ISO time>] [--json <file>]
 //
 // Reads ~/.claude (never writes there, never opens *.key or .env files), sends nothing.
 // Prints and stores numbers, ids, type names and project folder names only: no prompt, command,
@@ -17,6 +17,8 @@
 //                    not after --until and not before the run's last line (2 s of slack): a flag
 //                    older than the last line belongs to an earlier leg of a resumed agent.
 //  First, last       Smallest and largest timestamp: a few lines are out of order in the files.
+//                    Attachments do not begin a run: the first line can be a message that the
+//                    person queued long before the agent was started.
 //                    Lines without a timestamp are ignored.
 //  Window            (until - 24 h, until]. In it: runs still working, and runs whose last line
 //                    is inside. Journal lines carry no time, so a Workflow agent ends at its own
@@ -188,7 +190,7 @@ async function readRun(r) {
     odd.skippedOld++;
     return null;
   }
-  let first = Infinity, last = -Infinity, lastAny = -Infinity;
+  let first = Infinity, firstAny = Infinity, last = -Infinity, lastAny = -Infinity;
   let end = false, word = null; // word: 'error:<kind>', 'interrupted' or null for the last message
   const handbacks = new Set();
   const usage = new Map(); // message id -> last usage
@@ -206,7 +208,8 @@ async function readRun(r) {
     if (!Number.isFinite(t)) continue;
     if (t > lastAny) lastAny = t;
     if (t > until) continue;
-    if (t < first) first = t;
+    if (t < firstAny) firstAny = t;
+    if (t < first && j.type !== 'attachment') first = t;
     if (t > last) last = t;
     if (j.type !== 'assistant' && j.type !== 'user') continue;
 
@@ -237,6 +240,7 @@ async function readRun(r) {
     odd.noTimestamp++;
     return null;
   }
+  if (first === Infinity) first = firstAny;
 
   const metaFile = r.file.replace(/\.jsonl$/, '.meta.json');
   const meta = readJson(metaFile);

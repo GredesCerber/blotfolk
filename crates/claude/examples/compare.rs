@@ -113,7 +113,7 @@ fn main() -> ExitCode {
         theirs.len(),
         problems.len()
     );
-    for problem in &problems {
+    for problem in problems.iter().take(20) {
         println!("  {problem}");
     }
     println!("known only to the reader: {}", extra.len());
