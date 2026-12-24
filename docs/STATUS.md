@@ -2,9 +2,11 @@
 
 Updated: 2026-12-24 (Claude)
 
+**Name:** Klyaksiki («Кляксики», little ink blots), chosen by the owner on 2026-12-24. The folder on the laptop is still `agent-guild`: a chat is bound to it.
+
 **Goal:** one exe that shows real Claude Code subagents of this computer as pixel creatures with counters, in two worlds (office, D&D), plus a made-up `--demo`.
 
-**State:** the prototype works, and one can work from it (waiting chats, results, board, new task): real agents and the demo, both worlds, counters, filter, card, history, replay, legend, pictures and GIFs without a window. Everything is local: no GitHub repository, nothing published.
+**State:** the prototype works, and one can work from it (waiting chats, results, board, new task): real agents and the demo, both worlds, counters, filter, card, history, replay, legend, pictures and GIFs without a window; it remembers the world, the language, the place of the window and the levels. Everything is local: no GitHub repository, nothing published.
 
 ## Plan (prototype approved 2026-12-24, full plan waits)
 
@@ -109,14 +111,16 @@ The house stops being an aquarium: what needs the person is visible, one click a
 | What | Why | What is known |
 | --- | --- | --- |
 | Tasks started, stopped and continued from the house | the first permission request is answered in a terminal, a continued task gets a new id, and it is a research preview: a half button | the probe above works; "continue" today is "open this chat" |
-| Column "To do" with own notes | needs a file of the app: question 3 for the owner | the text field is there |
+| Column "To do" with own notes | not in the first version; needs a second file or a new version of the first | the text field is there |
 | A party that leaves for a quest and returns with loot | needs tasks started from the house | the same events, a new act in `stage.rs` |
 
 ## Decisions
 - 2026-12-24 - winit + softbuffer + own canvas - see "Stack and why"; checked with the advisor.
 - 2026-12-24 - one geometry for both worlds - half the bugs, and switching keeps everybody in place.
 - 2026-12-24 - projects are a filter and banner colours, not separate rooms - rooms are places of actions.
-- 2026-12-24 - the app writes no files: experience comes from the runs on disk, the last world and language are not remembered. Claude Code deletes old transcripts, so levels can fall.
+- 2026-12-24 - one small file of the app's own (the owner's yes) - `%LOCALAPPDATA%\Klyaksiki\klyaksiki.json`: the last world and language, the place of the window, good runs of every role by day. Not in the roaming folder: the window and the transcripts belong to this computer, and a roaming folder can lie on a network.
+- 2026-12-24 - a run counts for the day it began, by the first line of its transcript - Claude Code gives finished transcripts a new time weeks later (140 of 1004 here) and forks copy them; the first line stays the same. For every day the larger number of "seen now" and "remembered" wins, so nothing is counted twice and a level does not fall. Rejected: the highest level (stands still for weeks), a total with a date (counts resumed runs twice), a list of runs (grows for ever).
+- 2026-12-24 - inner crates keep the prefix `guild-` - never published, and nobody sees them.
 - 2026-12-24 - "the day" is the last 24 hours - the work of the night is there in the morning.
 - 2026-12-24 - walkers pass behind desks and people - nobody covers a face or a bubble.
 
@@ -143,15 +147,17 @@ Checked on 2026-12-24 with the exe of d97c10a and the demo, without the owner's 
 - Plan: advisor, before the work, and again before the second pass. Code: four independent reviews (core, drawing, window; transcript reader; the workplace, for security; the second pass), and one check that their findings were really closed.
 
 ## Next steps
-1. The owner's answers (below), first of all a new name; then rename the repository folder, crates and window title.
-2. A real test by hand, a working day: a second monitor, sleep and wake, whether the text of a new task really appears in Claude.
-3. Then the first real version: tasks started from the house, if answering permissions in a terminal is acceptable; the "To do" column.
-4. Before publishing: the full CI on Linux for the commit to be published (green for 14d4002 on 2026-12-24), and a file with the licences of the libraries next to the exe (MIT and Apache ask for it; `cargo about` can make it).
+1. The owner's yes to a public repository `GredesCerber/klyaksiki` (a relayed one does not count). Then: create it, push, link it from the playbook.
+2. A real test by hand, a working day: a second monitor (with another scale, too), sleep and wake, whether the text of a new task really appears in Claude.
+3. The first real version: tasks started from the house, if answering permissions in a terminal is acceptable; the "To do" column.
+4. Before a release with an exe: a file with the licences of the libraries next to it (MIT and Apache ask for it; `cargo about` can make it).
 5. A covered window still draws at full rate: winit does not report it on Windows.
-6. Known small things: a Workflow agent stopped in the middle of a command stays "working" while its chat is active; four real lines in 20 days with a broken emoji are skipped.
+6. Known small things: a Workflow agent stopped in the middle of a command stays "working" while its chat is active; four real lines in 20 days with a broken emoji are skipped; a window moved just before Windows shuts down is not remembered; a maximised window takes the keyboard when the person starts the app.
 7. Ideas from `research.md`: countdown to the limit reset over a sleeping agent, a picture card of a run. Not promised: tray icon, notifications, Codex agents, a third world.
 
+## Gotchas
+- Programs started from the Claude desktop app get a private copy of `%LOCALAPPDATA%`: there the app has another file than when it is started from Explorer. Test "it remembers" from Explorer, or with `LOCALAPPDATA` set to a folder of the test.
+- The first counting of old runs after a restart of the computer can take a minute: the virus scanner looks at every transcript once. It goes on in the background, ten runs at a time, and the remembered levels are there at once.
+
 ## Open questions for the owner
-1. The name. **`Agent Guild` is taken by a direct rival** (npm, VS Code, App Store, Steam; see `research.md`), so it must change before anything is published. Suggested: «Кляксики» / `klyaksiki`: the creatures are ink drops, it rhymes with «клодики», free on GitHub, crates.io and npm on 2026-12-24. For English also `blotlings`.
-2. Where it lives: its own public repository linked from the playbook (suggested), or a folder of the playbook.
-3. May the app keep one small file of its own in `%APPDATA%` (suggested: yes; levels that do not fall when Claude Code deletes old transcripts, last world, window place)?
+1. Publish the code as its own public repository? Suggested: yes.
