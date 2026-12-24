@@ -68,8 +68,14 @@ cargo run --release -- --demo --world dnd --shot out.png   # draw to a file, no 
 
 - Rust is pinned in `rust-toolchain.toml`. Run cargo from PowerShell on Windows: Git Bash's
   `link` shadows the MSVC linker.
-- Full CI: `scripts/ci.sh` (adds `cargo deny check`); GitHub Actions runs it for every push.
+- Full CI: `scripts/ci.sh` (adds `cargo deny check`); GitHub Actions runs it for
+  every push to `main` and every pull request.
 - Pictures for the README come only from `--demo` with `--shot` / `--gif`.
+- After a change of dependencies: `node scripts/licences.mjs` (needs Node), the CI compares.
+- **A release** needs the owner's yes each time, it is public. Write `docs/releases/<version>.md`, raise the
+  version in `Cargo.toml`, wait for a green CI on `main`, push the tag `v<version>`. GitHub builds the
+  exe from the tag and makes a draft; try that very exe, then publish the draft. Never replace files of a
+  published release: installers have its checksum.
 
 - Looking at a world while drawing it: `cargo run -p guild-office --example look_office -- <folder>`
   (same for `dnd`); the floor plan: `cargo run -p guild-kit --example plan -- <file.png>`.

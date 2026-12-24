@@ -33,6 +33,10 @@ if git grep -nE 'std::net|TcpStream|UdpSocket' -- 'crates/*.rs'; then
   exit 1
 fi
 
+echo "== licences shown by the program are those of its libraries"
+cargo fetch --locked
+node scripts/licences.mjs --check
+
 echo "== cargo-deny (licences, sources, RustSec advisories)"
 cargo deny --locked check
 
