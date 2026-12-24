@@ -870,8 +870,11 @@ impl App {
         folders.truncate(ui::MOST_CHOICES);
         folders.sort();
         let kinds = self.guild.kinds().into_iter().map(|(name, _)| name);
-        let mut kinds: Vec<Arc<str>> = kinds.take(ui::MOST_CHOICES).collect();
-        kinds.sort_by_key(|name| (Role::from_type(name, None).index(), name.clone()));
+        let mut kinds: Vec<Arc<str>> = kinds.take(ui::MOST_KINDS).collect();
+        // The usual one first, the others by role.
+        if let Some(rest) = kinds.get_mut(1..) {
+            rest.sort_by_key(|name| (Role::from_type(name, None).index(), name.clone()));
+        }
         self.task_lists = (folders, kinds);
     }
 

@@ -30,9 +30,11 @@ use crate::text::labels;
 pub const SIDE_WIDTH: i32 = PANELS.0;
 pub const TOP_HEIGHT: i32 = PANELS.1;
 pub const BOTTOM_HEIGHT: i32 = PANELS.2;
-/// Runs kept for the list on the left, and projects or agent types offered in the form.
+/// Runs kept for the list on the left.
 pub const MOST_NEWS: usize = 40;
+/// Projects and agent types offered in the form: two rows of each.
 pub const MOST_CHOICES: usize = 12;
+pub const MOST_KINDS: usize = 7;
 /// Width of the text on the reading sheet.
 pub const READING_WIDTH: i32 = 380;
 
