@@ -21,6 +21,7 @@ use crate::args::Args;
 use crate::demo::Demo;
 use crate::edit::Move;
 use crate::feed::{self, Feed, Message};
+use crate::fit::{self, Fit};
 
 /// Until the first records are read people appear at their places instead of walking in,
 /// but not longer than this.
@@ -67,7 +68,7 @@ struct Screen {
     canvas: Canvas,
     /// What the window shows now; `None` after a change of size.
     shown: Option<Canvas>,
-    scale: i32,
+    fit: Fit,
     size: PhysicalSize<u32>,
     mouse: PhysicalPosition<f64>,
 }
@@ -84,20 +85,6 @@ struct Host {
     next: Instant,
     keys: Modifiers,
     problem: Option<String>,
-}
-
-/// The largest whole enlargement at which the panels still fit.
-fn scale_for(size: PhysicalSize<u32>) -> i32 {
-    let fit = (size.width as i32 / MIN_SIZE.0).min(size.height as i32 / MIN_SIZE.1);
-    fit.max(1)
-}
-
-fn canvas_for(size: PhysicalSize<u32>, scale: i32) -> Canvas {
-    let cells = |n: u32, min: i32| (n as i32 + scale - 1).div_euclid(scale).max(min);
-    Canvas::new(
-        cells(size.width, MIN_SIZE.0),
-        cells(size.height, MIN_SIZE.1),
-    )
 }
 
 /// The window's picture in the title bar and the taskbar: one of the creatures.
@@ -127,15 +114,9 @@ impl Host {
         let monitor = events
             .primary_monitor()
             .or_else(|| events.available_monitors().next());
-        // About two thirds of the screen, in whole enlargements.
-        let scale = monitor.as_ref().map_or(2, |m| {
-            let s = m.size();
-            let part = |n: u32, min: i32| n as i32 * 72 / 100 / min;
-            part(s.width, MIN_SIZE.0)
-                .min(part(s.height, MIN_SIZE.1))
-                .max(1)
-        });
-        let size = PhysicalSize::new((MIN_SIZE.0 * scale) as u32, (MIN_SIZE.1 * scale) as u32);
+        let screen: (u32, u32) = monitor.as_ref().map_or((1920, 1080), |m| m.size().into());
+        let (w, h) = fit::first_size(screen.0, screen.1);
+        let size: PhysicalSize<u32> = PhysicalSize::new(w, h);
         let mut attributes = Window::default_attributes()
             .with_title("Agent Guild")
             .with_inner_size(size)
@@ -158,13 +139,13 @@ impl Host {
         let window = Rc::new(window);
         let surface = Surface::new(&self.context, window.clone()).map_err(|e| e.to_string())?;
         let size = window.inner_size();
-        let scale = scale_for(size);
+        let fit = Fit::new(size.width, size.height);
         Ok(Screen {
-            canvas: canvas_for(size, scale),
+            canvas: fit.canvas(),
             window,
             surface,
             shown: None,
-            scale,
+            fit,
             size,
             mouse: PhysicalPosition::default(),
         })
@@ -248,22 +229,15 @@ impl Screen {
         let keeps = buffer.age() == 1;
         let whole = [Rect::new(0, 0, self.canvas.width(), self.canvas.height())];
         let parts: &[Rect] = if keeps { &changed } else { &whole };
-        let (width, height) = (self.size.width as usize, self.size.height as usize);
         let mut damage = Vec::with_capacity(parts.len());
         for part in parts {
-            enlarge(
-                &self.canvas,
-                *part,
-                &mut buffer,
-                (width, height),
-                self.scale,
-            );
-            let s = self.scale;
-            let x = (part.x * s) as u32;
-            let y = (part.y * s) as u32;
-            let pw = NonZeroU32::new(((part.w * s) as u32).min(self.size.width.saturating_sub(x)));
-            let ph = NonZeroU32::new(((part.h * s) as u32).min(self.size.height.saturating_sub(y)));
-            if let (Some(width), Some(height)) = (pw, ph) {
+            self.fit.enlarge(&self.canvas, *part, &mut buffer);
+            let area = self.fit.area(*part);
+            if let (Some(width), Some(height)) = (
+                NonZeroU32::new(area.w as u32),
+                NonZeroU32::new(area.h as u32),
+            ) {
+                let (x, y) = (area.x as u32, area.y as u32);
                 damage.push(softbuffer::Rect {
                     x,
                     y,
@@ -289,17 +263,13 @@ impl Screen {
             return;
         }
         self.size = size;
-        self.scale = scale_for(size);
-        self.canvas = canvas_for(size, self.scale);
+        self.fit = Fit::new(size.width, size.height);
+        self.canvas = self.fit.canvas();
         self.shown = None;
     }
 
     fn point(&self) -> (i32, i32) {
-        let scale = f64::from(self.scale);
-        (
-            (self.mouse.x / scale).floor() as i32,
-            (self.mouse.y / scale).floor() as i32,
-        )
+        self.fit.point(self.mouse.x, self.mouse.y)
     }
 }
 
@@ -330,37 +300,6 @@ fn changed_bands(before: &Canvas, now: &Canvas) -> Vec<Rect> {
         top += BAND;
     }
     out
-}
-
-/// Copies a part of the canvas to the window's pixels, every pixel `scale` times.
-fn enlarge(
-    canvas: &Canvas,
-    part: Rect,
-    target: &mut [u32],
-    (width, height): (usize, usize),
-    scale: i32,
-) {
-    let s = scale as usize;
-    let left = part.x as usize * s;
-    let right = (part.right() as usize * s).min(width);
-    if left >= right {
-        return;
-    }
-    for y in part.y..part.bottom() {
-        let top = y as usize * s;
-        if top >= height {
-            return;
-        }
-        let row = &canvas.row(y)[part.x as usize..part.right() as usize];
-        let start = top * width;
-        let line = &mut target[start + left..start + right];
-        for (cells, color) in line.chunks_mut(s).zip(row) {
-            cells.fill(color & 0x00FF_FFFF);
-        }
-        for copy in 1..s.min(height - top) {
-            target.copy_within(start + left..start + right, start + copy * width + left);
-        }
-    }
 }
 
 /// What a key does while a text is being written.
@@ -553,18 +492,6 @@ mod tests {
     use guild_gfx::canvas::rgb;
 
     #[test]
-    fn the_scale_is_whole_and_fits() {
-        let scale = |w, h| scale_for(PhysicalSize::new(w, h));
-        assert_eq!(scale(640, 360), 1);
-        assert_eq!(scale(1920, 1080), 3);
-        assert_eq!(scale(1919, 1080), 2);
-        assert_eq!(scale(2880, 1620), 4);
-        assert_eq!(scale(100, 100), 1);
-        let c = canvas_for(PhysicalSize::new(1921, 1080), 3);
-        assert_eq!((c.width(), c.height()), (641, 360));
-    }
-
-    #[test]
     fn only_changes_are_sent() {
         let a = Canvas::new(40, 30);
         let mut b = a.clone();
@@ -572,19 +499,5 @@ mod tests {
         b.set(5, 13, rgb(1));
         b.set(9, 14, rgb(1));
         assert_eq!(changed_bands(&a, &b), [Rect::new(5, 12, 5, 12)]);
-    }
-
-    #[test]
-    fn enlarging_stays_inside_the_window() {
-        let mut c = Canvas::new(3, 2);
-        c.clear(rgb(0x112233));
-        c.set(2, 1, rgb(0xFFFFFF));
-        // The window is a little smaller than the enlarged canvas.
-        let (w, h) = (5, 3);
-        let mut target = vec![0; w * h];
-        enlarge(&c, Rect::new(0, 0, 3, 2), &mut target, (w, h), 2);
-        assert_eq!(target[0], 0x112233);
-        assert_eq!(target[2 * w + 4], 0xFFFFFF);
-        assert!(target.iter().all(|p| *p != 0));
     }
 }
