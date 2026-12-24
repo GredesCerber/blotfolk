@@ -3,17 +3,16 @@
 use guild_core::event::Millis;
 
 /// Tells whether the process with this number still runs and is the one that wrote the
-/// session: numbers are used again. The time is when the session started.
-pub type Probe = Box<dyn Fn(u32, Option<Millis>) -> bool + Send>;
+/// session file: numbers are used again. The time is when the file was written.
+pub type Probe = Box<dyn Fn(u32, Millis) -> bool + Send>;
 
-/// A session is written a few seconds after its process started, never before. The
-/// slack is for a corrected clock.
+/// Nobody writes a file before being started. The slack is for a corrected clock.
 #[cfg(windows)]
 const SLACK: Millis = 5_000;
 
 #[cfg(windows)]
 #[allow(unsafe_code)]
-pub fn is_alive(pid: u32, started: Option<Millis>) -> bool {
+pub fn is_alive(pid: u32, written: Millis) -> bool {
     use windows_sys::Win32::Foundation::{
         CloseHandle, ERROR_INVALID_PARAMETER, FILETIME, GetLastError, STILL_ACTIVE,
     };
@@ -49,17 +48,17 @@ pub fn is_alive(pid: u32, started: Option<Millis>) -> bool {
     }
     let ticks = (i64::from(created.dwHighDateTime) << 32) | i64::from(created.dwLowDateTime);
     let created = ticks / 10_000 - EPOCH;
-    !timed || started.is_none_or(|started| created <= started + SLACK)
+    !timed || created <= written + SLACK
 }
 
 #[cfg(target_os = "linux")]
-pub fn is_alive(pid: u32, _: Option<Millis>) -> bool {
+pub fn is_alive(pid: u32, _: Millis) -> bool {
     std::path::Path::new("/proc").join(pid.to_string()).exists()
 }
 
 /// Not known here, so the files are believed.
 #[cfg(not(any(windows, target_os = "linux")))]
-pub fn is_alive(_: u32, _: Option<Millis>) -> bool {
+pub fn is_alive(_: u32, _: Millis) -> bool {
     true
 }
 
@@ -73,8 +72,7 @@ mod tests {
 
     #[test]
     fn this_test_is_alive_and_its_child_is_not() -> std::io::Result<()> {
-        assert!(is_alive(std::process::id(), Some(now())));
-        assert!(is_alive(std::process::id(), None));
+        assert!(is_alive(std::process::id(), now()));
         let shell = if cfg!(windows) { "cmd.exe" } else { "true" };
         let mut command = std::process::Command::new(shell);
         if cfg!(windows) {
@@ -85,7 +83,7 @@ mod tests {
         child.wait()?;
         if cfg!(windows) {
             // The handle in `child` keeps the number from being used again.
-            assert!(!is_alive(pid, Some(now())));
+            assert!(!is_alive(pid, now()));
         }
         Ok(())
     }
@@ -94,6 +92,6 @@ mod tests {
     #[test]
     fn a_number_used_again_is_somebody_else() {
         let long_ago = now() - 24 * 3_600_000;
-        assert!(!is_alive(std::process::id(), Some(long_ago)));
+        assert!(!is_alive(std::process::id(), long_ago));
     }
 }

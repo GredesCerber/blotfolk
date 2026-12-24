@@ -129,7 +129,7 @@ impl Sessions {
             let pid = name
                 .to_str()
                 .and_then(|n| n.split('.').next()?.parse().ok());
-            if pid.is_some_and(|pid| !(self.is_alive)(pid, session.started)) {
+            if pid.is_some_and(|pid| !(self.is_alive)(pid, session.written)) {
                 continue;
             }
             let rank = |s: &Session| {
