@@ -57,9 +57,14 @@ pub fn short_model(text: &str) -> String {
 }
 
 /// The project a working folder belongs to: its last component, or the repository
-/// when the folder is one of its worktrees.
+/// when the folder is one of its worktrees. A drive is no name of a project: a worktree
+/// right on it has its own name, and the root itself is called as it is written.
 pub fn project(cwd: &str) -> &str {
-    let parts: Vec<&str> = cwd.split(['/', '\\']).filter(|p| !p.is_empty()).collect();
+    let is_drive = |p: &str| matches!(p.as_bytes(), [l, b':'] if l.is_ascii_alphabetic());
+    let parts: Vec<&str> = cwd
+        .split(['/', '\\'])
+        .filter(|p| !p.is_empty() && !is_drive(p))
+        .collect();
     let worktree = parts
         .iter()
         .position(|p| *p == "worktrees")
@@ -71,7 +76,9 @@ pub fn project(cwd: &str) -> &str {
             .rev()
             .find(|p| !matches!(**p, ".claude" | ".git"))
     });
-    repository.or(parts.last()).copied().unwrap_or("")
+    let own_name = worktree.and_then(|at| parts.get(at + 1));
+    let name = repository.or(own_name).or(parts.last());
+    name.copied().unwrap_or(cwd)
 }
 
 /// The folder of that project: the working folder itself, or the repository of a worktree.
@@ -96,6 +103,12 @@ mod tests {
             ("/code/bakery/worktrees/oven", "bakery"),
             ("/code/worktrees", "worktrees"),
             ("/worktrees/oven", "oven"),
+            (r"C:\worktrees\oven", "oven"),
+            (r"C:\.claude\worktrees\brave-owl", "brave-owl"),
+            (r"C:\.claude\worktrees\brave-owl\src", "brave-owl"),
+            (r"C:\bakery", "bakery"),
+            (r"C:\", r"C:\"),
+            ("/", "/"),
             ("", ""),
         ];
         for (cwd, name) in cases {
@@ -112,6 +125,14 @@ mod tests {
                 r"C:\code\bakery\.claude\worktrees\brave-owl",
                 r"C:\code\bakery",
             ),
+            (r"C:\worktrees\oven", r"C:\worktrees\oven"),
+            (
+                r"C:\.claude\worktrees\brave-owl\src",
+                r"C:\.claude\worktrees\brave-owl",
+            ),
+            // `C:` alone would be the current folder of that drive.
+            (r"C:\", r"C:\"),
+            ("/", "/"),
             ("", ""),
         ];
         for (cwd, folder) in cases {
