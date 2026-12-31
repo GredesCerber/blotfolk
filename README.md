@@ -26,7 +26,8 @@ To remove it, delete the exe and the folder `%LOCALAPPDATA%\Blotfolk`.
 ## Work from it
 
 - **Waiting for you.** Chats that need an answer or a permission are on top of the list and wave a
-  hand in the house. One click opens exactly that chat in the Claude desktop app.
+  hand in the house. One click opens exactly that chat in the Claude desktop app. A chat
+  that you run in a terminal cannot be opened from here: the app asks you to go there.
 - **Answered.** A chat that has finished while you were elsewhere gets a letter over its head and
   a mark on the left, until you open it from here.
 - **Read the result** of a finished agent on a sheet, with its pull requests, links and files as
