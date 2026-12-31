@@ -21,8 +21,9 @@ cargo test --workspace --all-targets --locked
 echo "== no network code in the program"
 # winit pulls tokio only into builds for the browser, which this app does not have.
 for target in x86_64-pc-windows-msvc x86_64-unknown-linux-gnu; do
-  if cargo tree --workspace --locked -e normal --target "$target" --prefix none |
-    grep -Ei '^(reqwest|hyper|ureq|curl|tokio|socket2|native-tls|rustls|tungstenite|quinn) '; then
+  # On a line of its own: a failure of cargo tree has to stop the script.
+  tree=$(cargo tree --workspace --locked -e normal --target "$target" --prefix none)
+  if grep -Ei '^(reqwest|hyper|ureq|curl|tokio|socket2|native-tls|rustls|tungstenite|quinn) ' <<<"$tree"; then
     echo "a network crate got into the tree of $target" >&2
     exit 1
   fi
