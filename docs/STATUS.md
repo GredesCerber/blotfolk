@@ -1,6 +1,6 @@
 # Status
 
-Updated: 2026-12-31 (Claude)
+Updated: 2027-01-01 (Claude). The project is at its finish line: only new breakage gets fixed.
 
 **Name:** Blotfolk, in Russian «Кляксики» (little ink blots), chosen by the owner on 2026-12-24. Free on GitHub, npm and crates.io that day. Not `blotlings`: those are enemies in a Disney game. The folder on the laptop is still `agent-guild`: a chat is bound to it.
 
@@ -8,7 +8,13 @@ Updated: 2026-12-31 (Claude)
 
 **State:** the prototype works, and one can work from it (waiting chats, results, board, new task): real agents and the demo, both worlds, counters, filter, card, history, replay, legend, pictures and GIFs without a window; it remembers the world, the language, the place of the window and the levels. The code is public (`GredesCerber/blotfolk`, since 2026-12-24); releases with a ready exe are built by GitHub, the first one is v0.1.0.
 
-In a draft PR (2026-12-31, #3): the README says that a chat in a terminal is not opened by a click, and the check "no network code" in `scripts/ci.sh` stops when `cargo tree` itself fails. No change of the program. Run on Linux: format, clippy, all tests, that check and the licences; not cargo-deny, not Windows.
+Merged on 2026-12-31 (#4, issue #3): the README says that a chat in a terminal is not opened by a click, and the check "no network code" in `scripts/ci.sh` stops when `cargo tree` itself fails. No change of the program.
+
+Last round (2027-01-01), not in the exe of v0.1.0:
+- A project at the root of a drive has a name: `C:\worktrees\oven` is "oven", not "C:", and a chat in `C:\` or `/` shows that root. A new task there opens in the root, not in the current folder of the drive.
+- Every commit on `main` keeps its own CI result; only a new push to a pull request stops the run before it.
+
+Run on Linux: format, clippy, all tests, the check for network code and the licences; not cargo-deny, not Windows (CI runs both).
 
 ## Plan (prototype approved 2026-12-24, full plan waits)
 
@@ -151,12 +157,15 @@ Checked on 2026-12-24 with the exe of d97c10a and the demo, without the owner's 
 - Plan: advisor, before the work, and again before the second pass. Code: four independent reviews (core, drawing, window; transcript reader; the workplace, for security; the second pass), and one check that their findings were really closed.
 
 ## Next steps
-1. The playbook gets an add-on `expansions/blotfolk` (made by the playbook's own chat): it downloads the exe of a fixed release, compares the SHA-256 and makes a shortcut. It uses release v0.1.0; a new version there means a new release here and a new checksum there.
-2. A real test by hand, a working day: a second monitor (with another scale, too), sleep and wake, whether the text of a new task really appears in Claude.
-3. The first real version: tasks started from the house, if answering permissions in a terminal is acceptable; the "To do" column.
-4. A covered window still draws at full rate: winit does not report it on Windows.
-5. Known small things: a Workflow agent stopped in the middle of a command stays "working" while its chat is active; four real lines in 20 days with a broken emoji are skipped; a window moved just before Windows shuts down is not remembered; a maximised window takes the keyboard when the person starts the app.
-6. Ideas from `research.md`: countdown to the limit reset over a sleeping agent, a picture card of a run. Not promised: tray icon, notifications, Codex agents, a third world.
+Nothing is planned for the agent. These wait for the owner:
+1. A real test by hand, a working day: a second monitor (with another scale, too), sleep and wake, whether the text of a new task really appears in Claude.
+2. Whether the fix of the last round is worth a new release (v0.1.1); until then the exe is the one of v0.1.0.
+3. An add-on `expansions/blotfolk` in the playbook, if it is still wanted: it downloads the exe of a fixed release, compares the SHA-256 and makes a shortcut. It is not there on 2027-01-01. Each new release then needs a new version and checksum there.
+
+## Known limits, left as they are
+- A covered window still draws at full rate: winit does not report it on Windows.
+- A Workflow agent stopped in the middle of a command stays "working" while its chat is active; four real lines in 20 days with a broken emoji are skipped; a window moved just before Windows shuts down is not remembered; a maximised window takes the keyboard when the person starts the app.
+- Ideas that nobody has promised: tasks started from the house and the "To do" column (see "Not done, on purpose"), a countdown to the limit reset over a sleeping agent, a picture card of a run, a tray icon, notifications, Codex agents, a third world.
 
 ## Gotchas
 - Programs started from the Claude desktop app get a private copy of `%LOCALAPPDATA%`: there the app has another file than when it is started from Explorer. Test "it remembers" from Explorer, or with `LOCALAPPDATA` set to a folder of the test.
