@@ -1,12 +1,14 @@
 # Status
 
-Updated: 2026-12-24 (Claude)
+Updated: 2026-12-31 (Claude)
 
 **Name:** Blotfolk, in Russian «Кляксики» (little ink blots), chosen by the owner on 2026-12-24. Free on GitHub, npm and crates.io that day. Not `blotlings`: those are enemies in a Disney game. The folder on the laptop is still `agent-guild`: a chat is bound to it.
 
 **Goal:** one exe that shows real Claude Code subagents of this computer as pixel creatures with counters, in two worlds (office, D&D), plus a made-up `--demo`.
 
 **State:** the prototype works, and one can work from it (waiting chats, results, board, new task): real agents and the demo, both worlds, counters, filter, card, history, replay, legend, pictures and GIFs without a window; it remembers the world, the language, the place of the window and the levels. The code is public (`GredesCerber/blotfolk`, since 2026-12-24); releases with a ready exe are built by GitHub, the first one is v0.1.0.
+
+In a draft PR (2026-12-31, #3): the README says that a chat in a terminal is not opened by a click, and the check "no network code" in `scripts/ci.sh` stops when `cargo tree` itself fails. No change of the program. Run on Linux: format, clippy, all tests, that check and the licences; not cargo-deny, not Windows.
 
 ## Plan (prototype approved 2026-12-24, full plan waits)
 
